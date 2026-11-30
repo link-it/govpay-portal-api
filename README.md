@@ -174,6 +174,8 @@ URL e autenticazione del GDE non sono proprietà del servizio: sono nel connetto
 
 Le proprietà `spring.datasource.hikari.connection-*` (es. `connection-timeout`) vanno scritte come variabile d'ambiente **senza** il trattino basso dopo `CONNECTION`: `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT`, non `SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT`. Con il trattino basso Spring Boot cerca anche la proprietà `connection` del pool, apre una connessione prima di aver applicato la configurazione e l'avvio fallisce con `The configuration of the pool is sealed once started` sulla proprietà `transaction-isolation`.
 
+Le colonne data e ora del database contengono l'ora `Europe/Rome`, secondo la convenzione di [govpay-common](https://github.com/link-it/govpay-common/blob/3.10.x/README.md#date-sul-database), che imposta anche la configurazione di Hibernate (`hibernate.jdbc.time_zone`): non va sovrascritta. Il portale restituisce queste date con l'offset di `Europe/Rome` (per esempio `dataOperazione` delle ricevute).
+
 I driver JDBC non sono inclusi nel jar: vedi [Esecuzione](#esecuzione).
 
 ### Logging
