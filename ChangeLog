@@ -1,3 +1,19 @@
+2026-11-30  Giuliano Pintori <pintori@link.it>
+
+	* [Ricevute] Date delle ricevute in ora Europe/Rome (#47), secondo la
+	convenzione di govpay-common: le colonne data e ora del database
+	contengono l'ora italiana.
+	La dataOperazione della ricevuta (GET /ricevute) aveva offset UTC
+	applicato a un'ora italiana e risultava avanti di 1 ora (2 con l'ora
+	legale): ora riporta l'offset di Europe/Rome.
+	Nella lettura degli XML delle ricevute per la stampa PDF
+	(DataTypeAdapterCXF) un xs:dateTime con offset, Z compreso, perdeva il
+	fuso senza conversione: ora e' convertito in ora Europe/Rome, come in
+	govpay-common-pendenze.
+	Test su ora legale e solare, mezzanotte, cambi d'ora e valori in UTC;
+	DatabaseTimezoneTest verifica la configurazione di Hibernate impostata
+	da govpay-common.
+
 2026-11-29  Giuliano Pintori <pintori@link.it>
 
 	* [Dipendenze] govpay-bom 2.0.5 (rilascio stabile al posto di

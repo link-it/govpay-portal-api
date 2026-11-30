@@ -3,12 +3,13 @@ package it.govpay.portal.mapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
 
+import it.govpay.common.utils.DateTimePatterns;
 import it.govpay.portal.entity.CausaleUtils;
 import it.govpay.portal.entity.SingoloVersamento;
 import it.govpay.portal.entity.StatoVersamento;
@@ -28,6 +29,9 @@ import it.govpay.portal.util.IuvUtils;
 
 @Component
 public class PendenzeMapper {
+
+    /** Fuso delle colonne data e ora del database di GovPay. */
+    private static final ZoneId FUSO_DATE_DATABASE = ZoneId.of(DateTimePatterns.DEFAULT_TIME_ZONE);
 
     private static final String STATO_ESEGUITO = "ESEGUITO";
 
@@ -246,7 +250,7 @@ public class PendenzeMapper {
                 versamento.getImportoTotale().doubleValue() : 0.0);
 
         if (versamento.getDataPagamento() != null) {
-            ricevuta.setDataOperazione(versamento.getDataPagamento().atOffset(ZoneOffset.UTC));
+            ricevuta.setDataOperazione(versamento.getDataPagamento().atZone(FUSO_DATE_DATABASE).toOffsetDateTime());
             ricevuta.setDataApplicativa(versamento.getDataPagamento().toLocalDate());
         }
 
