@@ -36,6 +36,8 @@ Operazioni esposte (specifica in [src/main/resources/openapi.yaml](src/main/reso
 | `getAvviso` | `GET /pendenze/{idDominio}/{numeroAvviso}/avviso` | pubblico, con hardening | Avviso di pagamento, in JSON o PDF (`Accept: application/pdf`) |
 | `getRt` | `GET /pendenze/{idDominio}/{numeroAvviso}/ricevuta` | pubblico | Ricevuta di pagamento, in JSON o PDF |
 
+Nel PDF dell'avviso la data entro cui pagare segue la precedenza del core GovPay: se la proprietà `nascondiDataScadenzaAvviso` della pendenza vale `true` non c'è nessuna data; altrimenti si usa la proprietà `dataScandenzaAvviso`, poi `dataValidita`, poi `dataScadenza`.
+
 La documentazione OpenAPI generata è servita su `/api-docs` e la Swagger UI su `/swagger-ui.html`.
 
 ### Autenticazione

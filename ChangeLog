@@ -1,5 +1,17 @@
 2026-12-01  Giuliano Pintori <pintori@link.it>
 
+	* [Stampe] Data di scadenza dell'avviso con la precedenza del core
+	(#44, prima parte): nascondiDataScadenzaAvviso (nessuna data) ->
+	dataScandenzaAvviso -> dataValidita -> dataScadenza, con le proprieta'
+	lette dal JSON della pendenza. Prima la due_date era solo la
+	dataScadenza. Le pendenze con la sola dataScadenza hanno lo stesso
+	avviso di prima.
+	La scadenza relativa (scadenzaAvvisoRelativa e relative_due_date di
+	govpay-stampe-api) resta da fare dopo link-it/govpay#917 e
+	link-it/govpay-stampe-api#70.
+
+2026-12-01  Giuliano Pintori <pintori@link.it>
+
 	* [Dipendenze] govpay-common 2.0.4 (rilascio stabile al posto di
 	2.0.4-SNAPSHOT).
 

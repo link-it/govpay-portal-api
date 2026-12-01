@@ -1,8 +1,18 @@
 package it.govpay.portal.mapper;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
+import java.util.regex.Pattern;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+
+import it.govpay.common.utils.DateTimePatterns;
 
 import it.govpay.portal.config.GovPayStampeClientConfig;
 import it.govpay.portal.dominio.DominioLogoCodec;
@@ -18,9 +28,23 @@ import it.govpay.stampe.client.model.Debtor;
 import it.govpay.stampe.client.model.Languages;
 import it.govpay.stampe.client.model.NoticeMetadataSecondLanguage;
 import it.govpay.stampe.client.model.PaymentNotice;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class StampeMapper {
+
+    private static final Logger log = LoggerFactory.getLogger(StampeMapper.class);
+
+    /** Proprieta' della pendenza (JSON della colonna versamenti.proprieta) lette per la data dell'avviso. */
+    static final String PROP_NASCONDI_DATA_SCADENZA_AVVISO = "nascondiDataScadenzaAvviso";
+    static final String PROP_DATA_SCADENZA_AVVISO = "dataScandenzaAvviso";
+
+    /** Il core salva le date delle proprieta' come yyyy-MM-dd'T'HH:mm: per l'avviso conta solo la data. */
+    private static final Pattern DATA_ISO = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}");
+    private static final ZoneId FUSO_DATE = ZoneId.of(DateTimePatterns.DEFAULT_TIME_ZONE);
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final DominioLogoRepository dominioLogoRepository;
     private final GovPayStampeClientConfig stampeConfig;
@@ -85,9 +109,7 @@ public class StampeMapper {
         fullAmount.setNoticeNumber(versamento.getNumeroAvviso());
         fullAmount.setQrcode(IuvUtils.buildQrCode002(dominio.getCodDominio(), 0, 0, null,
                 BigDecimal.valueOf(versamento.getImportoTotale()), versamento.getNumeroAvviso()));
-        if (versamento.getDataScadenza() != null) {
-            fullAmount.setDueDate(versamento.getDataScadenza().toLocalDate());
-        }
+        fullAmount.setDueDate(dataScadenzaAvviso(versamento));
         notice.setFull(fullAmount);
 
         // Logo del creditore: byte dell'immagine, non il testo base64 salvato in colonna
@@ -98,6 +120,73 @@ public class StampeMapper {
         notice.setFirstLogo(logoBytes);
 
         return notice;
+    }
+
+    /**
+     * Data entro cui pagare stampata sull'avviso, con la precedenza del core
+     * (AvvisoPagamentoUtils.impostaDataScadenza):
+     * <ol>
+     * <li>proprieta' {@code nascondiDataScadenzaAvviso} a true: nessuna data;</li>
+     * <li>proprieta' {@code dataScandenzaAvviso};</li>
+     * <li>{@code dataValidita} della pendenza;</li>
+     * <li>{@code dataScadenza} della pendenza;</li>
+     * <li>altrimenti nessuna data.</li>
+     * </ol>
+     */
+    LocalDate dataScadenzaAvviso(Versamento versamento) {
+        JsonNode proprieta = leggiProprieta(versamento);
+        if (proprieta != null) {
+            if (proprieta.path(PROP_NASCONDI_DATA_SCADENZA_AVVISO).asBoolean(false)) {
+                return null;
+            }
+            LocalDate dataAvviso = leggiData(proprieta.get(PROP_DATA_SCADENZA_AVVISO), versamento);
+            if (dataAvviso != null) {
+                return dataAvviso;
+            }
+        }
+        if (versamento.getDataValidita() != null) {
+            return versamento.getDataValidita().toLocalDate();
+        }
+        if (versamento.getDataScadenza() != null) {
+            return versamento.getDataScadenza().toLocalDate();
+        }
+        return null;
+    }
+
+    private static JsonNode leggiProprieta(Versamento versamento) {
+        String proprieta = versamento.getProprieta();
+        if (proprieta == null || proprieta.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = JSON.readTree(proprieta);
+            return node != null && node.isObject() ? node : null;
+        } catch (JacksonException e) {
+            log.warn("Proprieta' della pendenza {} non leggibili, ignorate per la data dell'avviso: {}",
+                    versamento.getCodVersamentoEnte(), e.getOriginalMessage());
+            return null;
+        }
+    }
+
+    /** Accetta il testo salvato dal core (yyyy-MM-dd'T'HH:mm, o la sola data) o un timestamp in millisecondi. */
+    private static LocalDate leggiData(JsonNode valore, Versamento versamento) {
+        if (valore == null || valore.isNull()) {
+            return null;
+        }
+        if (valore.isNumber()) {
+            return Instant.ofEpochMilli(valore.asLong()).atZone(FUSO_DATE).toLocalDate();
+        }
+        String testo = valore.asString();
+        if (testo != null && DATA_ISO.matcher(testo).find()) {
+            try {
+                return LocalDate.parse(testo.substring(0, 10));
+            } catch (DateTimeException e) {
+                // gestito sotto
+            }
+        }
+        log.warn("Proprieta' {} della pendenza {} non valida, ignorata: {}",
+                PROP_DATA_SCADENZA_AVVISO, versamento.getCodVersamentoEnte(), testo);
+        return null;
     }
 
     /**

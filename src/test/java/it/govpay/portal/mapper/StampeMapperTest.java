@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -206,6 +207,104 @@ class StampeMapperTest {
             PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, null);
 
             assertNull(notice.getCreditor().getCbillCode());
+        }
+    }
+
+    @Nested
+    @DisplayName("Data di scadenza dell'avviso con la precedenza del core (issue #44)")
+    class DataScadenzaAvvisoTests {
+
+        private static final LocalDate DATA_AVVISO = LocalDate.of(2025, 3, 10);
+        private static final LocalDate VALIDITA = LocalDate.of(2025, 2, 28);
+        private static final LocalDate SCADENZA = LocalDate.of(2024, 12, 31);
+
+        @Test
+        @DisplayName("Solo dataScadenza: avviso identico a prima")
+        void soloDataScadenza() {
+            assertEquals(SCADENZA, dueDate());
+            assertEquals("2024-12-31", json(stampeMapper.toPaymentNotice(versamento, null))
+                    .get("full").get("due_date").asString());
+        }
+
+        @Test
+        @DisplayName("dataValidita prevale su dataScadenza")
+        void dataValiditaPrevaleSuScadenza() {
+            versamento.setDataValidita(VALIDITA.atTime(23, 59, 59));
+
+            assertEquals(VALIDITA, dueDate());
+        }
+
+        @Test
+        @DisplayName("dataValidita senza dataScadenza")
+        void soloDataValidita() {
+            versamento.setDataScadenza(null);
+            versamento.setDataValidita(VALIDITA.atStartOfDay());
+
+            assertEquals(VALIDITA, dueDate());
+        }
+
+        @Test
+        @DisplayName("La proprieta' dataScandenzaAvviso prevale su dataValidita e dataScadenza")
+        void dataScandenzaAvvisoPrevale() {
+            versamento.setDataValidita(VALIDITA.atStartOfDay());
+            versamento.setProprieta("{\"dataScandenzaAvviso\":\"2025-03-10T00:00\"}");
+
+            assertEquals(DATA_AVVISO, dueDate());
+        }
+
+        @Test
+        @DisplayName("dataScandenzaAvviso salvata come sola data o come timestamp")
+        void dataScandenzaAvvisoAltriFormati() {
+            versamento.setProprieta("{\"dataScandenzaAvviso\":\"2025-03-10\"}");
+            assertEquals(DATA_AVVISO, dueDate());
+
+            // 2025-03-09T23:30Z = 2025-03-10 00:30 in ora italiana
+            versamento.setProprieta("{\"dataScandenzaAvviso\":1741563000000}");
+            assertEquals(DATA_AVVISO, dueDate());
+        }
+
+        @Test
+        @DisplayName("nascondiDataScadenzaAvviso=true: nessuna data, anche con le altre valorizzate")
+        void nascondiDataScadenzaAvviso() {
+            versamento.setDataValidita(VALIDITA.atStartOfDay());
+            versamento.setProprieta("{\"nascondiDataScadenzaAvviso\":true,\"dataScandenzaAvviso\":\"2025-03-10T00:00\"}");
+
+            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, null);
+
+            assertNull(notice.getFull().getDueDate());
+            JsonNode dueDate = json(notice).get("full").path("due_date");
+            assertTrue(dueDate.isMissingNode() || dueDate.isNull(), "due_date: " + dueDate);
+        }
+
+        @Test
+        @DisplayName("nascondiDataScadenzaAvviso=false non cambia la precedenza")
+        void nascondiDataScadenzaAvvisoFalse() {
+            versamento.setProprieta("{\"nascondiDataScadenzaAvviso\":false}");
+
+            assertEquals(SCADENZA, dueDate());
+        }
+
+        @Test
+        @DisplayName("Proprieta' assenti, vuote, di altro tipo o non valide sono ignorate")
+        void proprietaIgnorate() {
+            for (String proprieta : new String[] { null, "", "{}", "{\"linguaSecondaria\":\"en\"}",
+                    "{\"dataScandenzaAvviso\":null}", "{\"dataScandenzaAvviso\":\"non-una-data\"}",
+                    "{\"dataScandenzaAvviso\":\"2025-02-30T00:00\"}", "[]", "{non json" }) {
+                versamento.setProprieta(proprieta);
+                assertEquals(SCADENZA, dueDate(), "proprieta: " + proprieta);
+            }
+        }
+
+        @Test
+        @DisplayName("Senza date: nessuna data sull'avviso")
+        void senzaDate() {
+            versamento.setDataScadenza(null);
+
+            assertNull(dueDate());
+        }
+
+        private LocalDate dueDate() {
+            return stampeMapper.toPaymentNotice(versamento, null).getFull().getDueDate();
         }
     }
 
