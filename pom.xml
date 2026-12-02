@@ -210,6 +210,14 @@
             <artifactId>jackson-databind-nullable</artifactId>
         </dependency>
 
+        <!-- java.time per i client govpay-pendenze e govpay-stampe generati (libreria resttemplate,
+             Jackson 2): arrivava transitivamente da swagger-core 2.x, che dalla 3.0 usa Jackson 3.
+             Porta anche jackson-databind e jackson-core 2. Versione gestita dal BOM Jackson 2. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
+
         <!-- Swagger Annotations -->
         <dependency>
             <groupId>io.swagger.core.v3</groupId>
