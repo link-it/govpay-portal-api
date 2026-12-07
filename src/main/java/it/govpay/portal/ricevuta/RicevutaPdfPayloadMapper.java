@@ -20,7 +20,6 @@ import it.gov.pagopa.pagopa_api.pa.pafornode.CtTransferPA;
 import it.gov.pagopa.pagopa_api.pa.pafornode.CtTransferPAReceiptV2;
 import it.govpay.portal.config.GovPayStampeClientConfig;
 import it.govpay.portal.dominio.DominioLogoCodec;
-import it.govpay.portal.entity.CausaleUtils;
 import it.govpay.portal.entity.Dominio;
 import it.govpay.portal.entity.Rpt;
 import it.govpay.portal.entity.Uo;
@@ -108,7 +107,7 @@ public class RicevutaPdfPayloadMapper {
     }
 
     private static String causaleOf(Versamento v) {
-        String causale = CausaleUtils.getSimple(v.getCausaleVersamento());
+        String causale = v.getCausaleVersamento();
         return causale != null ? causale : "";
     }
 

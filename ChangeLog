@@ -1,3 +1,14 @@
+2026-12-06  Giuliano Pintori <pintori@link.it>
+
+	* [Pendenze] #52 La causale del versamento si legge in chiaro, senza
+	decodifica: con govpay#929 la patch 3.10.0 del core converte la colonna
+	versamenti.causale_versamento da "01 " + base64 a testo semplice.
+	Eliminate CausaleUtils e le classi Causale, CausaleSemplice,
+	CausaleSpezzoni e CausaleSpezzoniStrutturati; elenco e dettaglio delle
+	pendenze, avvisi e ricevute mostrano la causale come salvata nel
+	database. Da rilasciare insieme al core 3.10.0: non va usata su un
+	database non convertito.
+
 2026-12-05  Giuliano Pintori <pintori@link.it>
 
 	* [Dipendenze] govpay-bom 2.0.6-SNAPSHOT: analizzatore OSS Index di

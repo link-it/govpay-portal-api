@@ -17,7 +17,6 @@ import it.govpay.common.utils.DateTimePatterns;
 import it.govpay.portal.config.GovPayStampeClientConfig;
 import it.govpay.portal.dominio.DominioLogoCodec;
 import it.govpay.portal.repository.DominioLogoRepository;
-import it.govpay.portal.entity.CausaleUtils;
 import it.govpay.portal.entity.Dominio;
 import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.model.LinguaSecondaria;
@@ -232,7 +231,7 @@ public class StampeMapper {
         if (versamento.getCausaleVersamento() == null) {
             return "";
         }
-        return CausaleUtils.getSimple(versamento.getCausaleVersamento());
+        return versamento.getCausaleVersamento();
     }
 
 }
