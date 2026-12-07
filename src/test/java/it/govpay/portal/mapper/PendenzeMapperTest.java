@@ -2,8 +2,10 @@ package it.govpay.portal.mapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -12,6 +14,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import it.govpay.portal.config.JacksonConfig;
+import tools.jackson.databind.json.JsonMapper;
 
 import it.govpay.portal.entity.Applicazione;
 import it.govpay.portal.entity.Dominio;
@@ -506,6 +514,63 @@ class PendenzeMapperTest {
             Ricevuta ricevuta = mapper.toRicevuta(versamento);
 
             assertEquals("Voce di pagamento", ricevuta.getElencoVoci().get(0).getDescrizione());
+        }
+    }
+
+    @Nested
+    @DisplayName("toRicevuta dataOperazione in ora Europe/Rome")
+    class DataOperazioneTests {
+
+        @ParameterizedTest(name = "{0} -> {1}")
+        @DisplayName("La data di pagamento del database e' in ora Europe/Rome")
+        @CsvSource({
+                // ora legale
+                "2026-07-15T10:30:00, 2026-07-15T10:30+02:00, 2026-07-15T08:30:00Z",
+                // ora solare
+                "2026-01-15T10:30:00, 2026-01-15T10:30+01:00, 2026-01-15T09:30:00Z",
+                // a cavallo della mezzanotte: in UTC e' ancora il giorno prima
+                "2026-07-15T00:30:00, 2026-07-15T00:30+02:00, 2026-07-14T22:30:00Z",
+                "2026-01-01T00:30:00, 2026-01-01T00:30+01:00, 2025-12-31T23:30:00Z",
+                // passaggio all'ora legale e ritorno all'ora solare
+                "2026-03-29T03:00:00, 2026-03-29T03:00+02:00, 2026-03-29T01:00:00Z",
+                "2026-10-25T01:30:00, 2026-10-25T01:30+02:00, 2026-10-24T23:30:00Z" })
+        void dataOperazioneInOraItaliana(LocalDateTime dataPagamento, OffsetDateTime attesa, Instant istante) {
+            Versamento versamento = createMinimalVersamento();
+            versamento.setDataPagamento(dataPagamento);
+
+            Ricevuta ricevuta = mapper.toRicevuta(versamento);
+
+            assertEquals(attesa, ricevuta.getDataOperazione());
+            assertEquals(istante, ricevuta.getDataOperazione().toInstant());
+            assertEquals(dataPagamento.toLocalDate(), ricevuta.getDataApplicativa());
+        }
+
+        @Test
+        @DisplayName("Nel JSON la dataOperazione riporta l'ora italiana con il suo offset")
+        void dataOperazioneSerializzataConOffset() {
+            JacksonConfig config = new JacksonConfig();
+            ReflectionTestUtils.setField(config, "timezone", "Europe/Rome");
+            JsonMapper.Builder builder = JsonMapper.builder();
+            config.portalJsonMapperBuilderCustomizer().customize(builder);
+            JsonMapper json = builder.build();
+
+            Versamento versamento = createMinimalVersamento();
+            versamento.setDataPagamento(LocalDateTime.of(2026, 7, 15, 0, 30));
+
+            String valore = json.readTree(json.writeValueAsString(mapper.toRicevuta(versamento)))
+                    .get("dataOperazione").asString();
+
+            assertEquals(Instant.parse("2026-07-14T22:30:00Z"), OffsetDateTime.parse(valore).toInstant());
+            assertTrue(valore.startsWith("2026-07-15T00:30"), "ora italiana attesa: " + valore);
+        }
+
+        @Test
+        @DisplayName("Senza data di pagamento la dataOperazione non e' valorizzata")
+        void senzaDataPagamento() {
+            Versamento versamento = createMinimalVersamento();
+            versamento.setDataPagamento(null);
+
+            assertNull(mapper.toRicevuta(versamento).getDataOperazione());
         }
     }
 

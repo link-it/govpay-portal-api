@@ -36,6 +36,8 @@ Operazioni esposte (specifica in [src/main/resources/openapi.yaml](src/main/reso
 | `getAvviso` | `GET /pendenze/{idDominio}/{numeroAvviso}/avviso` | pubblico, con hardening | Avviso di pagamento, in JSON o PDF (`Accept: application/pdf`) |
 | `getRt` | `GET /pendenze/{idDominio}/{numeroAvviso}/ricevuta` | pubblico | Ricevuta di pagamento, in JSON o PDF |
 
+Nel PDF dell'avviso la data entro cui pagare segue la precedenza del core GovPay: se la proprietà `nascondiDataScadenzaAvviso` della pendenza vale `true` non c'è nessuna data; altrimenti si usa la proprietà `dataScandenzaAvviso`, poi `dataValidita`, poi `dataScadenza`.
+
 La documentazione OpenAPI generata è servita su `/api-docs` e la Swagger UI su `/swagger-ui.html`.
 
 ### Autenticazione
@@ -173,6 +175,8 @@ URL e autenticazione del GDE non sono proprietà del servizio: sono nel connetto
 | `spring.datasource.hikari.transaction-isolation` | `TRANSACTION_READ_COMMITTED` | Isolamento delle transazioni, lo stesso del core GovPay. Valori: `TRANSACTION_READ_UNCOMMITTED`, `TRANSACTION_READ_COMMITTED`, `TRANSACTION_REPEATABLE_READ`, `TRANSACTION_SERIALIZABLE`. Senza questa proprietà vale il default del database, su MySQL `REPEATABLE-READ`; con `spring.datasource.jndi-name` vale quello del datasource dell'application server |
 
 Le proprietà `spring.datasource.hikari.connection-*` (es. `connection-timeout`) vanno scritte come variabile d'ambiente **senza** il trattino basso dopo `CONNECTION`: `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT`, non `SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT`. Con il trattino basso Spring Boot cerca anche la proprietà `connection` del pool, apre una connessione prima di aver applicato la configurazione e l'avvio fallisce con `The configuration of the pool is sealed once started` sulla proprietà `transaction-isolation`.
+
+Le colonne data e ora del database contengono l'ora `Europe/Rome`, secondo la convenzione di [govpay-common](https://github.com/link-it/govpay-common/blob/3.10.x/README.md#date-sul-database), che imposta anche la configurazione di Hibernate (`hibernate.jdbc.time_zone`): non va sovrascritta. Il portale restituisce queste date con l'offset di `Europe/Rome` (per esempio `dataOperazione` delle ricevute).
 
 I driver JDBC non sono inclusi nel jar: vedi [Esecuzione](#esecuzione).
 

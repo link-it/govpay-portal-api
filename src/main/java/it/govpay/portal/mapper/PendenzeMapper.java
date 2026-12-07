@@ -3,13 +3,13 @@ package it.govpay.portal.mapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
 
-import it.govpay.portal.entity.CausaleUtils;
+import it.govpay.common.utils.DateTimePatterns;
 import it.govpay.portal.entity.SingoloVersamento;
 import it.govpay.portal.entity.StatoVersamento;
 import it.govpay.portal.entity.Versamento;
@@ -28,6 +28,9 @@ import it.govpay.portal.util.IuvUtils;
 
 @Component
 public class PendenzeMapper {
+
+    /** Fuso delle colonne data e ora del database di GovPay. */
+    private static final ZoneId FUSO_DATE_DATABASE = ZoneId.of(DateTimePatterns.DEFAULT_TIME_ZONE);
 
     private static final String STATO_ESEGUITO = "ESEGUITO";
 
@@ -55,7 +58,7 @@ public class PendenzeMapper {
 
         pendenza.setStato(mapStatoVersamento(entity.getStatoVersamento()));
         pendenza.setIuv(entity.getIuvVersamento());
-        pendenza.setCausale(CausaleUtils.getSimple(entity.getCausaleVersamento()));
+        pendenza.setCausale(entity.getCausaleVersamento());
         pendenza.setImporto(entity.getImportoTotale());
         pendenza.setNumeroAvviso(entity.getNumeroAvviso());
 
@@ -153,7 +156,7 @@ public class PendenzeMapper {
         
         Avviso rsModel = new Avviso();
 
-        rsModel.setDescrizione(CausaleUtils.getSimple(versamento.getCausaleVersamento()));
+        rsModel.setDescrizione(versamento.getCausaleVersamento());
 
         if (versamento.getDataScadenza() != null) {
             rsModel.setDataScadenza(versamento.getDataScadenza().toLocalDate());
@@ -231,7 +234,7 @@ public class PendenzeMapper {
 
         Ricevuta ricevuta = new Ricevuta();
 
-        ricevuta.setOggettoDelPagamento(CausaleUtils.getSimple(versamento.getCausaleVersamento()));
+        ricevuta.setOggettoDelPagamento(versamento.getCausaleVersamento());
 
         if (versamento.getDominio() != null) {
             Dominio dominio = new Dominio();
@@ -246,7 +249,7 @@ public class PendenzeMapper {
                 versamento.getImportoTotale().doubleValue() : 0.0);
 
         if (versamento.getDataPagamento() != null) {
-            ricevuta.setDataOperazione(versamento.getDataPagamento().atOffset(ZoneOffset.UTC));
+            ricevuta.setDataOperazione(versamento.getDataPagamento().atZone(FUSO_DATE_DATABASE).toOffsetDateTime());
             ricevuta.setDataApplicativa(versamento.getDataPagamento().toLocalDate());
         }
 
@@ -285,8 +288,8 @@ public class PendenzeMapper {
 
     private VoceRicevuta toVoceRicevutaDefault(Versamento versamento) {
         VoceRicevuta voce = new VoceRicevuta();
-        String causale = CausaleUtils.getSimple(versamento.getCausaleVersamento());
-        voce.setDescrizione(causale != null ? causale : "Pagamento");
+        String causale = versamento.getCausaleVersamento();
+        voce.setDescrizione(causale != null && !causale.isBlank() ? causale : "Pagamento");
         voce.setIdRiscossione("1");
         voce.setImporto(versamento.getImportoTotale() != null ?
                 versamento.getImportoTotale().doubleValue() : 0.0);
