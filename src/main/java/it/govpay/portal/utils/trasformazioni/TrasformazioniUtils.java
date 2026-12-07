@@ -157,11 +157,35 @@ public class TrasformazioniUtils {
             // StopException è usata dai template per segnalare errori di validazione
             throw new TrasformazioneException("Template interrotto: " + e.getMessageWithoutStackTop(), e);
         } catch (freemarker.template.TemplateException e) {
+            String classeMancante = classeNonDisponibile(e);
+            if (classeMancante != null) {
+                log.error("Template '{}': la classe Java {} richiamata con class[...] non e' disponibile nel portale",
+                        templateName, classeMancante);
+                throw new TrasformazioneException("Errore nel template FreeMarker: la classe Java " + classeMancante
+                        + " richiamata con class[...] non e' disponibile nel portale", e);
+            }
             log.error("Errore FreeMarker nel template '{}': {}", templateName, e.getMessage());
             throw new TrasformazioneException("Errore nel template FreeMarker: " + e.getMessage(), e);
         } catch (IOException e) {
             throw new TrasformazioneException("Errore I/O durante la trasformazione: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Nome della classe richiamata dal template con {@code class["..."]} che non esiste nel classpath
+     * (per esempio una classe del core di GovPay senza classe di compatibilita'), o null se l'errore
+     * ha un'altra causa.
+     */
+    static String classeNonDisponibile(Throwable errore) {
+        for (Throwable causa = errore; causa != null; causa = causa.getCause()) {
+            if (causa instanceof ClassNotFoundException cnfe) {
+                return cnfe.getMessage();
+            }
+            if (causa.getCause() == causa) {
+                break;
+            }
+        }
+        return null;
     }
 
     /**

@@ -1,3 +1,15 @@
+2026-12-07  Giuliano Pintori <pintori@link.it>
+
+	* [Trasformazioni] Classe di compatibilita'
+	it.govpay.core.utils.rawutils.JSONUtils per i template FreeMarker scritti
+	per GovPay 3.x (#43): delega a quella gia' presente per
+	org.openspcoop2.utils.json.JSONUtils. Prima la creazione della pendenza
+	falliva con 422 ("Failed to get value for key
+	it.govpay.core.utils.rawutils.JSONUtils").
+	Un template che richiama con class[...] una classe non disponibile
+	produce un errore che nomina la classe.
+	Test con il template RINNOVO dei test di integrazione di GovPay.
+
 2026-11-27  Giuliano Pintori <pintori@link.it>
 
 	* [Database] Isolamento delle transazioni READ_COMMITTED, come il core
