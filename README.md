@@ -55,6 +55,8 @@ Il servizio non gestisce direttamente SPID o CIE: l'autenticazione è demandata 
 4. La pendenza è creata con l'API Pendenze di GovPay (`PUT /pendenze/{idA2A}/{idPendenza}`), con le credenziali del servizio.
 5. Il servizio restituisce la pendenza creata, con il numero avviso con cui il portale scarica l'avviso.
 
+I template scritti per GovPay 3.x richiamano classi Java per nome completo con `class["..."]`. Il portale contiene classi di compatibilità, con lo stesso package e la stessa interfaccia, per `org.openspcoop2.utils.json.JSONUtils` e `it.govpay.core.utils.rawutils.JSONUtils`. Sono disponibili anche le classi del JDK, come `java.util.Calendar`. Se un template richiama una classe che non c'è, per esempio `it.govpay.core.utils.SimpleDateFormatUtils` o `it.govpay.core.utils.CSVUtils`, la creazione della pendenza fallisce con `422` e l'errore nomina la classe.
+
 ## Integrazione con GovPay
 
 | Componente | Quando serve | Obbligatorio | Ruolo |
