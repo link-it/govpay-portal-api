@@ -62,6 +62,17 @@ class GovPayPendenzeMapperTest {
         }
 
         @Test
+        @DisplayName("La causale e' in chiaro: un valore che inizia per '01 ' non si decodifica")
+        void causaleInChiaroNonSiDecodifica() {
+            Versamento versamento = createCompleteVersamento();
+            versamento.setCausaleVersamento("01 VEFSSSAyMDI0");
+
+            NuovaPendenza pendenza = mapper.toNuovaPendenza(versamento);
+
+            assertEquals("01 VEFSSSAyMDI0", pendenza.getCausale());
+        }
+
+        @Test
         @DisplayName("Versamento senza dominio dovrebbe avere idDominio null")
         void versamentoWithoutDominioShouldHaveNullIdDominio() {
             Versamento versamento = createMinimalVersamento();
