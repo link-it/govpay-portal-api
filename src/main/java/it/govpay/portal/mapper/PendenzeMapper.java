@@ -9,7 +9,6 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
-import it.govpay.portal.entity.CausaleUtils;
 import it.govpay.portal.entity.SingoloVersamento;
 import it.govpay.portal.entity.StatoVersamento;
 import it.govpay.portal.entity.Versamento;
@@ -55,7 +54,7 @@ public class PendenzeMapper {
 
         pendenza.setStato(mapStatoVersamento(entity.getStatoVersamento()));
         pendenza.setIuv(entity.getIuvVersamento());
-        pendenza.setCausale(CausaleUtils.getSimple(entity.getCausaleVersamento()));
+        pendenza.setCausale(entity.getCausaleVersamento());
         pendenza.setImporto(entity.getImportoTotale());
         pendenza.setNumeroAvviso(entity.getNumeroAvviso());
 
@@ -153,7 +152,7 @@ public class PendenzeMapper {
         
         Avviso rsModel = new Avviso();
 
-        rsModel.setDescrizione(CausaleUtils.getSimple(versamento.getCausaleVersamento()));
+        rsModel.setDescrizione(versamento.getCausaleVersamento());
 
         if (versamento.getDataScadenza() != null) {
             rsModel.setDataScadenza(versamento.getDataScadenza().toLocalDate());
@@ -231,7 +230,7 @@ public class PendenzeMapper {
 
         Ricevuta ricevuta = new Ricevuta();
 
-        ricevuta.setOggettoDelPagamento(CausaleUtils.getSimple(versamento.getCausaleVersamento()));
+        ricevuta.setOggettoDelPagamento(versamento.getCausaleVersamento());
 
         if (versamento.getDominio() != null) {
             Dominio dominio = new Dominio();
@@ -285,8 +284,8 @@ public class PendenzeMapper {
 
     private VoceRicevuta toVoceRicevutaDefault(Versamento versamento) {
         VoceRicevuta voce = new VoceRicevuta();
-        String causale = CausaleUtils.getSimple(versamento.getCausaleVersamento());
-        voce.setDescrizione(causale != null ? causale : "Pagamento");
+        String causale = versamento.getCausaleVersamento();
+        voce.setDescrizione(causale != null && !causale.isBlank() ? causale : "Pagamento");
         voce.setIdRiscossione("1");
         voce.setImporto(versamento.getImportoTotale() != null ?
                 versamento.getImportoTotale().doubleValue() : 0.0);
