@@ -1,5 +1,9 @@
 2026-12-07  Giuliano Pintori <pintori@link.it>
 
+	* [Dipendenze] govpay-bom 2.0.6 (rilascio stabile al posto di
+	2.0.6-SNAPSHOT): Swagger v3 2.2.56, Swagger UI 5.36.0, analizzatore OSS
+	Index di OWASP dependency-check disattivato di default.
+
 	* [Trasformazioni] Classe di compatibilita'
 	it.govpay.core.utils.rawutils.JSONUtils per i template FreeMarker scritti
 	per GovPay 3.x (#43): delega a quella gia' presente per
