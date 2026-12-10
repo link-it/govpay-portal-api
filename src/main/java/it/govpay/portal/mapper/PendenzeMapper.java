@@ -1,17 +1,15 @@
 package it.govpay.portal.mapper;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
 
-import it.govpay.portal.entity.SingoloVersamento;
-import it.govpay.portal.entity.StatoVersamento;
-import it.govpay.portal.entity.Versamento;
+import it.govpay.pendenze.entity.Debitore;
+import it.govpay.portal.lettura.LetturaPendenze;
 import it.govpay.portal.model.Avviso;
 import it.govpay.portal.model.Dominio;
 import it.govpay.portal.model.Pendenza;
@@ -23,53 +21,59 @@ import it.govpay.portal.model.TassonomiaAvviso;
 import it.govpay.portal.model.TipoSoggetto;
 import it.govpay.portal.model.VocePendenza;
 import it.govpay.portal.model.VoceRicevuta;
+import it.govpay.portal.repository.ApplicazioneRepository;
+import it.govpay.portal.repository.DominioRepository;
+import it.govpay.portal.repository.TipoVersamentoRepository;
+import it.govpay.portal.util.DateRoma;
 import it.govpay.portal.util.IuvUtils;
 
+/**
+ * Conversione delle pendenze del modello v3 nel modello del portale. Il soggetto pagatore e' il
+ * debitore associato all'opzione di pagamento della pendenza; le anagrafiche (dominio,
+ * applicazione, tipo pendenza) sono lette dagli identificativi salvati sulla pendenza.
+ */
 @Component
 public class PendenzeMapper {
 
     private static final String STATO_ESEGUITO = "ESEGUITO";
 
-    public Pendenza toPendenza(Versamento entity) {
+    private final DominioRepository dominioRepository;
+    private final ApplicazioneRepository applicazioneRepository;
+    private final TipoVersamentoRepository tipoVersamentoRepository;
+    private final Clock clock;
+
+    public PendenzeMapper(DominioRepository dominioRepository, ApplicazioneRepository applicazioneRepository,
+            TipoVersamentoRepository tipoVersamentoRepository, Clock clock) {
+        this.dominioRepository = dominioRepository;
+        this.applicazioneRepository = applicazioneRepository;
+        this.tipoVersamentoRepository = tipoVersamentoRepository;
+        this.clock = clock;
+    }
+
+    public Pendenza toPendenza(it.govpay.pendenze.entity.Pendenza entity) {
         if (entity == null) {
             return null;
         }
 
         Pendenza pendenza = new Pendenza();
 
-        pendenza.setIdA2A(entity.getApplicazione() != null
-                ? entity.getApplicazione().getCodApplicazione()
-                : null);
-        pendenza.setIdPendenza(entity.getCodVersamentoEnte());
-        pendenza.setIdTipoPendenza(entity.getTipoVersamento() != null
-                ? entity.getTipoVersamento().getCodTipoVersamento()
-                : null);
+        pendenza.setIdA2A(applicazioneRepository.findById(entity.getIdApplicazione())
+                .map(a -> a.getCodApplicazione()).orElse(null));
+        pendenza.setIdPendenza(entity.getIdPendenza());
+        pendenza.setIdTipoPendenza(tipoVersamentoRepository.findById(entity.getIdTipoVersamento())
+                .map(t -> t.getCodTipoVersamento()).orElse(null));
+        pendenza.setDominio(dominio(entity.getIdDominio()));
 
-        if (entity.getDominio() != null) {
-            Dominio dominio = new Dominio();
-            dominio.setIdDominio(entity.getDominio().getCodDominio());
-            dominio.setRagioneSociale(entity.getDominio().getRagioneSociale());
-            pendenza.setDominio(dominio);
-        }
-
-        pendenza.setStato(mapStatoVersamento(entity.getStatoVersamento()));
-        pendenza.setIuv(entity.getIuvVersamento());
+        pendenza.setStato(StatiPendenza.toStatoPortale(entity.getStato()));
+        pendenza.setIuv(entity.getIuv());
         pendenza.setCausale(entity.getCausaleVersamento());
-        pendenza.setImporto(entity.getImportoTotale());
+        pendenza.setImporto(entity.getImporto());
         pendenza.setNumeroAvviso(entity.getNumeroAvviso());
 
-        if (entity.getDataCreazione() != null) {
-            pendenza.setDataCaricamento(entity.getDataCreazione().toLocalDate());
-        }
-        if (entity.getDataValidita() != null) {
-            pendenza.setDataValidita(entity.getDataValidita().toLocalDate());
-        }
-        if (entity.getDataScadenza() != null) {
-            pendenza.setDataScadenza(entity.getDataScadenza().toLocalDate());
-        }
-        if (entity.getDataPagamento() != null) {
-            pendenza.setDataPagamento(entity.getDataPagamento().toLocalDate());
-        }
+        pendenza.setDataCaricamento(DateRoma.toLocalDate(entity.getDataCreazione()));
+        pendenza.setDataValidita(DateRoma.toLocalDate(entity.getDataValidita()));
+        pendenza.setDataScadenza(DateRoma.toLocalDate(entity.getDataScadenzaAvviso()));
+        pendenza.setDataPagamento(DateRoma.toLocalDate(entity.getDataPagamento()));
 
         if (entity.getCodAnnoTributario() != null) {
             try {
@@ -79,221 +83,175 @@ public class PendenzeMapper {
             }
         }
 
-        pendenza.setSoggettoPagatore(mapSoggettoPagatore(entity));
+        pendenza.setSoggettoPagatore(mapSoggettoPagatore(LetturaPendenze.debitoreDi(entity)));
 
-        List<VocePendenza> voci = entity.getSingoliVersamenti().stream()
+        List<VocePendenza> voci = entity.getVoci().stream()
                 .map(this::toVocePendenza).toList();
         pendenza.setVoci(voci);
 
         return pendenza;
     }
 
-    private Soggetto mapSoggettoPagatore(Versamento entity) {
+    private Dominio dominio(Long idDominio) {
+        if (idDominio == null) {
+            return null;
+        }
+        return dominioRepository.findById(idDominio).map(d -> {
+            Dominio dominio = new Dominio();
+            dominio.setIdDominio(d.getCodDominio());
+            dominio.setRagioneSociale(d.getRagioneSociale());
+            return dominio;
+        }).orElse(null);
+    }
+
+    private static Soggetto mapSoggettoPagatore(Debitore debitore) {
         Soggetto soggetto = new Soggetto();
 
-        if ("F".equals(entity.getDebitoreTipo())) {
-            soggetto.setTipo(TipoSoggetto.F);
-        } else if ("G".equals(entity.getDebitoreTipo())) {
-            soggetto.setTipo(TipoSoggetto.G);
+        if (debitore.getTipo() != null) {
+            soggetto.setTipo(TipoSoggetto.fromValue(debitore.getTipo().name()));
         }
 
-        soggetto.setIdentificativo(entity.getDebitoreIdentificativo());
-        soggetto.setAnagrafica(entity.getDebitoreAnagrafica());
-        soggetto.setIndirizzo(entity.getDebitoreIndirizzo());
-        soggetto.setCivico(entity.getDebitoreCivico());
-        soggetto.setCap(entity.getDebitoreCap());
-        soggetto.setLocalita(entity.getDebitoreLocalita());
-        soggetto.setProvincia(entity.getDebitoreProvincia());
-        soggetto.setNazione(entity.getDebitoreNazione());
-        soggetto.setEmail(entity.getDebitoreEmail());
-        soggetto.setCellulare(entity.getDebitoreCellulare());
+        soggetto.setIdentificativo(debitore.getIdentificativo());
+        soggetto.setAnagrafica(debitore.getAnagrafica());
+        soggetto.setIndirizzo(debitore.getIndirizzo());
+        soggetto.setCivico(debitore.getCivico());
+        soggetto.setCap(debitore.getCap());
+        soggetto.setLocalita(debitore.getLocalita());
+        soggetto.setProvincia(debitore.getProvincia());
+        soggetto.setNazione(debitore.getNazione());
+        soggetto.setEmail(debitore.getEmail());
+        soggetto.setCellulare(debitore.getCellulare());
 
         return soggetto;
     }
 
-    private StatoPendenza mapStatoVersamento(StatoVersamento statoVersamento) {
-        if (statoVersamento == null) {
-            return null;
-        }
-        return switch (statoVersamento) {
-            case ESEGUITO -> StatoPendenza.ESEGUITA;
-            case NON_ESEGUITO -> StatoPendenza.NON_ESEGUITA;
-            case PARZIALMENTE_ESEGUITO -> StatoPendenza.ESEGUITA_PARZIALE;
-            case ANNULLATO -> StatoPendenza.ANNULLATA;
-            case INCASSATO -> StatoPendenza.ESEGUITA;
-            case ANOMALO -> StatoPendenza.ANOMALA;
-            default -> StatoPendenza.NON_ESEGUITA;
-        };
-    }
-
-    private VocePendenza toVocePendenza(SingoloVersamento entity) {
+    private VocePendenza toVocePendenza(it.govpay.pendenze.entity.VocePendenza entity) {
         VocePendenza voce = new VocePendenza();
-        voce.setIdVocePendenza(entity.getCodSingoloVersamentoEnte());
-        voce.setImporto(entity.getImportoSingoloVersamento());
+        voce.setIdVocePendenza(entity.getIdVocePendenza());
+        voce.setImporto(entity.getImporto());
         voce.setDescrizione(entity.getDescrizione());
-        voce.setIndice(entity.getIndiceDati());
-
-        if (entity.getDominio() != null) {
-            Dominio dominio = new Dominio();
-            dominio.setIdDominio(entity.getDominio().getCodDominio());
-            dominio.setRagioneSociale(entity.getDominio().getRagioneSociale());
-            voce.setDominio(dominio);
-        }
-
+        voce.setIndice(entity.getIndice());
+        voce.setDominio(dominio(entity.getIdDominio()));
         return voce;
     }
 
-    public Avviso toAvviso(Versamento versamento, it.govpay.portal.entity.Dominio dominio) {
-        if (versamento == null) {
+    public Avviso toAvviso(it.govpay.pendenze.entity.Pendenza pendenza) {
+        if (pendenza == null) {
             return null;
         }
 
-        String numeroAvviso = versamento.getNumeroAvviso();
-        
+        it.govpay.portal.entity.Dominio dominio = dominioRepository.findById(pendenza.getIdDominio())
+                .orElseThrow(() -> new IllegalStateException("Dominio della pendenza non censito: id "
+                        + pendenza.getIdDominio()));
+        String numeroAvviso = pendenza.getNumeroAvviso();
+
         Avviso rsModel = new Avviso();
 
-        rsModel.setDescrizione(versamento.getCausaleVersamento());
+        rsModel.setDescrizione(pendenza.getCausaleVersamento());
+        rsModel.setDataScadenza(DateRoma.toLocalDate(pendenza.getDataScadenzaAvviso()));
+        rsModel.setDataPagamento(DateRoma.toLocalDate(pendenza.getDataPagamento()));
+        rsModel.setDataValidita(DateRoma.toLocalDate(pendenza.getDataValidita()));
 
-        if (versamento.getDataScadenza() != null) {
-            rsModel.setDataScadenza(versamento.getDataScadenza().toLocalDate());
-        }
-        if (versamento.getDataPagamento() != null) {
-            rsModel.setDataPagamento(versamento.getDataPagamento().toLocalDate());
-        }
-        if (versamento.getDataValidita() != null) {
-            rsModel.setDataValidita(versamento.getDataValidita().toLocalDate());
-        }
+        rsModel.setIdDominio(dominio.getCodDominio());
+        rsModel.setImporto(pendenza.getImporto());
+        rsModel.setNumeroAvviso(numeroAvviso);
 
-        rsModel.setIdDominio(versamento.getDominio() != null ? versamento.getDominio().getCodDominio() : null);
-        rsModel.setImporto(versamento.getImportoTotale());
-        
-		rsModel.setNumeroAvviso(numeroAvviso);
-
-        if (versamento.getTassonomiaAvviso() != null) {
+        if (pendenza.getTassonomiaAvviso() != null) {
             try {
-                rsModel.setTassonomiaAvviso(TassonomiaAvviso.fromValue(versamento.getTassonomiaAvviso()));
+                rsModel.setTassonomiaAvviso(TassonomiaAvviso.fromValue(pendenza.getTassonomiaAvviso()));
             } catch (IllegalArgumentException e) {
                 // ignore invalid tassonomia
             }
         }
 
-        BigDecimal importo = versamento.getImportoTotale() != null
-        		? BigDecimal.valueOf(versamento.getImportoTotale())
-        		: BigDecimal.ZERO;
+        BigDecimal importo = BigDecimal.valueOf(pendenza.getImporto());
         rsModel.setBarcode(IuvUtils.buildBarCode(dominio.getGln(), dominio.getAuxDigit(),
-        		dominio.getStazione().getApplicationCode(), versamento.getIuvVersamento(), importo, numeroAvviso));
+                dominio.getStazione().getApplicationCode(), pendenza.getIuv(), importo, numeroAvviso));
         rsModel.setQrcode(IuvUtils.buildQrCode002(dominio.getCodDominio(), dominio.getAuxDigit(),
-        		dominio.getStazione().getApplicationCode(), versamento.getIuvVersamento(), importo, numeroAvviso));
+                dominio.getStazione().getApplicationCode(), pendenza.getIuv(), importo, numeroAvviso));
 
-
-        StatoAvviso statoPendenza = getStatoPendenza(versamento);
-
-        rsModel.setStato(statoPendenza);
+        rsModel.setStato(statoAvviso(pendenza));
 
         return rsModel;
     }
 
-	private StatoAvviso getStatoPendenza(Versamento versamento) {
-		StatoAvviso statoPendenza = null;
-        StatoVersamento statoVersamento = versamento.getStatoVersamento();
-
-        if (statoVersamento != null) {
-            switch (statoVersamento) {
-                case ANNULLATO:
-                    statoPendenza = StatoAvviso.ANNULLATA;
-                    break;
-                case ESEGUITO, ESEGUITO_ALTRO_CANALE, PARZIALMENTE_ESEGUITO:
-                    statoPendenza = StatoAvviso.DUPLICATA;
-                    break;
-                case NON_ESEGUITO:
-                    if (versamento.getDataScadenza() != null &&
-                            versamento.getDataScadenza().toLocalDate().isBefore(LocalDate.now())) {
-                        statoPendenza = StatoAvviso.SCADUTA;
-                    } else {
-                        statoPendenza = StatoAvviso.NON_ESEGUITA;
-                    }
-                    break;
-                default:
-                    statoPendenza = StatoAvviso.SCONOSCIUTA;
-                    break;
-            }
-        } else {
-            statoPendenza = StatoAvviso.SCONOSCIUTA;
+    private StatoAvviso statoAvviso(it.govpay.pendenze.entity.Pendenza pendenza) {
+        it.govpay.pendenze.model.StatoPendenza stato = pendenza.getStato();
+        if (stato == null) {
+            return StatoAvviso.SCONOSCIUTA;
         }
-		return statoPendenza;
-	}
+        if (StatiPendenza.isPagata(stato) || stato == it.govpay.pendenze.model.StatoPendenza.PARZIALMENTE_ESEGUITO) {
+            return StatoAvviso.DUPLICATA;
+        }
+        return switch (stato) {
+            case ANNULLATO -> StatoAvviso.ANNULLATA;
+            case NON_ESEGUITO -> {
+                LocalDate scadenza = DateRoma.toLocalDate(pendenza.getDataScadenzaAvviso());
+                yield scadenza != null && scadenza.isBefore(LocalDate.now(clock))
+                        ? StatoAvviso.SCADUTA : StatoAvviso.NON_ESEGUITA;
+            }
+            default -> StatoAvviso.SCONOSCIUTA;
+        };
+    }
 
-    public Ricevuta toRicevuta(Versamento versamento) {
-        if (versamento == null) {
+    public Ricevuta toRicevuta(it.govpay.pendenze.entity.Pendenza pendenza) {
+        if (pendenza == null) {
             return null;
         }
 
         Ricevuta ricevuta = new Ricevuta();
 
-        ricevuta.setOggettoDelPagamento(versamento.getCausaleVersamento());
-
-        if (versamento.getDominio() != null) {
-            Dominio dominio = new Dominio();
-            dominio.setIdDominio(versamento.getDominio().getCodDominio());
-            dominio.setRagioneSociale(versamento.getDominio().getRagioneSociale());
-            ricevuta.setDominio(dominio);
-        }
-
-        ricevuta.setSoggetto(mapSoggettoPagatore(versamento));
+        ricevuta.setOggettoDelPagamento(pendenza.getCausaleVersamento());
+        ricevuta.setDominio(dominio(pendenza.getIdDominio()));
+        ricevuta.setSoggetto(mapSoggettoPagatore(LetturaPendenze.debitoreDi(pendenza)));
         ricevuta.setIstitutoAttestante("N/D"); // TODO: da recuperare dal pagamento
-        ricevuta.setImportoTotale(versamento.getImportoTotale() != null ?
-                versamento.getImportoTotale().doubleValue() : 0.0);
+        ricevuta.setImportoTotale(pendenza.getImporto());
 
-        if (versamento.getDataPagamento() != null) {
-            ricevuta.setDataOperazione(versamento.getDataPagamento().atOffset(ZoneOffset.UTC));
-            ricevuta.setDataApplicativa(versamento.getDataPagamento().toLocalDate());
+        if (pendenza.getDataPagamento() != null) {
+            ricevuta.setDataOperazione(pendenza.getDataPagamento().atZoneSameInstant(DateRoma.FUSO).toOffsetDateTime());
+            ricevuta.setDataApplicativa(DateRoma.toLocalDate(pendenza.getDataPagamento()));
         }
 
-        ricevuta.setStato(mapStatoRicevuta(versamento.getStatoVersamento()));
-        ricevuta.setIuv(versamento.getIuvVersamento());
-        ricevuta.setIdRicevuta(versamento.getIdSessione());
+        ricevuta.setStato(mapStatoRicevuta(pendenza.getStato()));
+        ricevuta.setIuv(pendenza.getIuv());
+        ricevuta.setIdRicevuta(pendenza.getIdSessione());
 
-        List<VoceRicevuta> voci = toVociRicevuta(versamento);
-        ricevuta.setElencoVoci(voci);
+        ricevuta.setElencoVoci(toVociRicevuta(pendenza));
 
         return ricevuta;
     }
 
-    private List<VoceRicevuta> toVociRicevuta(Versamento versamento) {
+    private static List<VoceRicevuta> toVociRicevuta(it.govpay.pendenze.entity.Pendenza pendenza) {
         List<VoceRicevuta> voci = new ArrayList<>();
-        if (versamento.getSingoliVersamenti() != null) {
-            for (SingoloVersamento sv : versamento.getSingoliVersamenti()) {
-                voci.add(toVoceRicevuta(sv));
-            }
+        for (it.govpay.pendenze.entity.VocePendenza vp : pendenza.getVoci()) {
+            voci.add(toVoceRicevuta(vp));
         }
         if (voci.isEmpty()) {
-            voci.add(toVoceRicevutaDefault(versamento));
+            voci.add(toVoceRicevutaDefault(pendenza));
         }
         return voci;
     }
 
-    private VoceRicevuta toVoceRicevuta(SingoloVersamento sv) {
+    private static VoceRicevuta toVoceRicevuta(it.govpay.pendenze.entity.VocePendenza vp) {
         VoceRicevuta voce = new VoceRicevuta();
-        voce.setDescrizione(sv.getDescrizione() != null ? sv.getDescrizione() : "Voce di pagamento");
-        voce.setIdRiscossione(String.valueOf(sv.getIndiceDati() != null ? sv.getIndiceDati() : 1));
-        voce.setImporto(sv.getImportoSingoloVersamento() != null ?
-                sv.getImportoSingoloVersamento().doubleValue() : 0.0);
+        voce.setDescrizione(vp.getDescrizione() != null ? vp.getDescrizione() : "Voce di pagamento");
+        voce.setIdRiscossione(String.valueOf(vp.getIndice()));
+        voce.setImporto(vp.getImporto());
         voce.setStato(STATO_ESEGUITO);
         return voce;
     }
 
-    private VoceRicevuta toVoceRicevutaDefault(Versamento versamento) {
+    private static VoceRicevuta toVoceRicevutaDefault(it.govpay.pendenze.entity.Pendenza pendenza) {
         VoceRicevuta voce = new VoceRicevuta();
-        String causale = versamento.getCausaleVersamento();
+        String causale = pendenza.getCausaleVersamento();
         voce.setDescrizione(causale != null && !causale.isBlank() ? causale : "Pagamento");
         voce.setIdRiscossione("1");
-        voce.setImporto(versamento.getImportoTotale() != null ?
-                versamento.getImportoTotale().doubleValue() : 0.0);
+        voce.setImporto(pendenza.getImporto());
         voce.setStato(STATO_ESEGUITO);
         return voce;
     }
 
-    private String mapStatoRicevuta(StatoVersamento stato) {
+    private static String mapStatoRicevuta(it.govpay.pendenze.model.StatoPendenza stato) {
         if (stato == null) return "SCONOSCIUTO";
         return switch (stato) {
             case ESEGUITO, INCASSATO, ESEGUITO_ALTRO_CANALE, ESEGUITO_SENZA_RPT -> STATO_ESEGUITO;

@@ -1,104 +1,52 @@
 package it.govpay.portal.repository;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.jdbc.Sql;
 
-import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.TipoVersamento;
 import it.govpay.portal.entity.TipoVersamentoDominio;
 
+/**
+ * I dati sono inseriti con SQL: lo schema di test e' quello reale e le entita'
+ * dell'anagrafica non mappano tutte le colonne obbligatorie.
+ */
 @DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
+@Sql("/db/dati/tipi-versamento-form-portale.sql")
 class TipoVersamentoDominioRepositoryTest {
 
+    private static final long ID_DOMINIO = 100L;
+
     @Autowired
-    private TestEntityManager entityManager;
+    private JdbcTemplate jdbc;
 
     @Autowired
     private TipoVersamentoDominioRepository repository;
 
-    private Dominio dominio;
-
-    @BeforeEach
-    void setUp() {
-        dominio = Dominio.builder()
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
-        entityManager.persist(dominio);
+    private void associa(long idTipoVersamento, Boolean pagAbilitato) {
+        jdbc.update("INSERT INTO tipi_vers_domini (id_dominio, id_tipo_versamento, abilitato, pag_abilitato,"
+                + " pag_form_tipo, pag_form_definizione) VALUES (?, ?, true, ?, 'formTipo', 'formDef')",
+                ID_DOMINIO, idTipoVersamento, pagAbilitato);
     }
 
     @Test
     @DisplayName("findByDominioIdAndAbilitatoWithFormPortale dovrebbe restituire risultati ordinati per descrizione ASC")
     void shouldReturnResultsOrderedByDescrizioneAsc() {
-        // Inserisco tipi versamento con descrizioni in ordine non alfabetico
-        TipoVersamento tvZzz = TipoVersamento.builder()
-                .codTipoVersamento("ZZZ")
-                .descrizione("Zzz - Ultimo tipo")
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvZzz);
+        associa(101, true);
+        associa(102, true);
+        associa(103, true);
 
-        TipoVersamento tvAaa = TipoVersamento.builder()
-                .codTipoVersamento("AAA")
-                .descrizione("Aaa - Primo tipo")
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvAaa);
-
-        TipoVersamento tvMmm = TipoVersamento.builder()
-                .codTipoVersamento("MMM")
-                .descrizione("Mmm - Tipo intermedio")
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvMmm);
-
-        // Associo i tipi versamento al dominio con form portale definito a livello di tvd
-        TipoVersamentoDominio tvdZzz = TipoVersamentoDominio.builder()
-                .dominio(dominio)
-                .tipoVersamento(tvZzz)
-                .abilitato(true)
-                .pagAbilitato(true)
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvdZzz);
-
-        TipoVersamentoDominio tvdAaa = TipoVersamentoDominio.builder()
-                .dominio(dominio)
-                .tipoVersamento(tvAaa)
-                .abilitato(true)
-                .pagAbilitato(true)
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvdAaa);
-
-        TipoVersamentoDominio tvdMmm = TipoVersamentoDominio.builder()
-                .dominio(dominio)
-                .tipoVersamento(tvMmm)
-                .abilitato(true)
-                .pagAbilitato(true)
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvdMmm);
-
-        entityManager.flush();
-
-        List<TipoVersamentoDominio> result = repository.findByDominioIdAndAbilitatoWithFormPortale(dominio.getId(), true);
+        List<TipoVersamentoDominio> result = repository.findByDominioIdAndAbilitatoWithFormPortale(ID_DOMINIO, true);
 
         assertEquals(3, result.size());
         assertEquals("Aaa - Primo tipo", result.get(0).getTipoVersamento().getDescrizione());
@@ -109,62 +57,11 @@ class TipoVersamentoDominioRepositoryTest {
     @Test
     @DisplayName("findByDominioIdAndAbilitatoWithFormPortale dovrebbe escludere tipi con pagAbilitato false o null")
     void shouldExcludeTipiWithPagAbilitatoFalseOrNull() {
-        TipoVersamento tvAbilitato = TipoVersamento.builder()
-                .codTipoVersamento("ABILITATO")
-                .descrizione("Tipo abilitato")
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvAbilitato);
+        associa(104, true);
+        associa(105, false);
+        associa(106, null);
 
-        TipoVersamento tvDisabilitato = TipoVersamento.builder()
-                .codTipoVersamento("DISABILITATO")
-                .descrizione("Tipo disabilitato")
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvDisabilitato);
-
-        TipoVersamento tvNull = TipoVersamento.builder()
-                .codTipoVersamento("NULL")
-                .descrizione("Tipo con pagAbilitato null")
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvNull);
-
-        TipoVersamentoDominio tvdAbilitato = TipoVersamentoDominio.builder()
-                .dominio(dominio)
-                .tipoVersamento(tvAbilitato)
-                .abilitato(true)
-                .pagAbilitato(true)
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvdAbilitato);
-
-        TipoVersamentoDominio tvdDisabilitato = TipoVersamentoDominio.builder()
-                .dominio(dominio)
-                .tipoVersamento(tvDisabilitato)
-                .abilitato(true)
-                .pagAbilitato(false)
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvdDisabilitato);
-
-        TipoVersamentoDominio tvdNull = TipoVersamentoDominio.builder()
-                .dominio(dominio)
-                .tipoVersamento(tvNull)
-                .abilitato(true)
-                .pagFormTipo("formTipo")
-                .pagFormDefinizione("formDef")
-                .build();
-        entityManager.persist(tvdNull);
-
-        entityManager.flush();
-
-        List<TipoVersamentoDominio> result = repository.findByDominioIdAndAbilitatoWithFormPortale(dominio.getId(), true);
+        List<TipoVersamentoDominio> result = repository.findByDominioIdAndAbilitatoWithFormPortale(ID_DOMINIO, true);
 
         assertEquals(1, result.size());
         assertEquals("Tipo abilitato", result.get(0).getTipoVersamento().getDescrizione());

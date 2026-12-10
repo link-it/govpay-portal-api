@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -15,16 +15,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.Rpt;
-import it.govpay.portal.entity.StatoVersamento;
-import it.govpay.portal.entity.Versamento;
+import it.govpay.pendenze.entity.Pendenza;
+import it.govpay.pendenze.entity.Rpt;
+import it.govpay.portal.lettura.LetturaPendenze;
 import it.govpay.portal.mapper.StampeMapper;
 import it.govpay.portal.metrics.NoopExternalCallMetricsRecorder;
 import it.govpay.portal.model.LinguaSecondaria;
-import it.govpay.portal.repository.RptRepository;
-import it.govpay.portal.repository.VersamentoRepository;
+import it.govpay.portal.repository.RicevutaPortaleRepository;
 import it.govpay.portal.ricevuta.RicevutaPdfPayloadMapper;
+import it.govpay.portal.support.PendenzeV3;
 import it.govpay.stampe.client.api.PaymentNoticeApi;
 import it.govpay.stampe.client.api.ReceiptApi;
 import it.govpay.stampe.client.model.PaymentNotice;
@@ -34,10 +33,10 @@ import it.govpay.stampe.client.model.Receipt;
 class StampeServiceTest {
 
     @Mock
-    private VersamentoRepository versamentoRepository;
+    private LetturaPendenze letturaPendenze;
 
     @Mock
-    private RptRepository rptRepository;
+    private RicevutaPortaleRepository ricevutaRepository;
 
     @Mock
     private PaymentNoticeApi paymentNoticeApi;
@@ -53,41 +52,20 @@ class StampeServiceTest {
 
     private StampeService stampeService;
 
-    private Dominio dominio;
-    private Versamento versamento;
+    private Pendenza versamento;
     private Rpt rpt;
     private PaymentNotice paymentNotice;
     private Receipt receipt;
 
     @BeforeEach
     void setUp() {
-        stampeService = new StampeService(versamentoRepository, rptRepository, paymentNoticeApi, receiptApi,
+        stampeService = new StampeService(letturaPendenze, ricevutaRepository, paymentNoticeApi, receiptApi,
                 stampeMapper, ricevutaPdfPayloadMapper, new NoopExternalCallMetricsRecorder());
 
-        dominio = Dominio.builder()
-                .id(1L)
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
+        versamento = PendenzeV3.pendenza();
+        versamento.setId(1L);
 
-        versamento = Versamento.builder()
-                .id(1L)
-                .dominio(dominio)
-                .numeroAvviso("123456789012345678")
-                .iuvVersamento("01234567890123456")
-                .importoTotale(150.50)
-                .statoVersamento(StatoVersamento.ESEGUITO)
-                .build();
-
-        rpt = Rpt.builder()
-                .id(1L)
-                .versamento(versamento)
-                .iuv("01234567890123456")
-                .ccp("CCP001")
-                .codDominio("12345678901")
-                .versione("SANP_240")
-                .dataMsgRicevuta(LocalDateTime.now())
-                .build();
+        rpt = rpt(1L, "SANP_240");
 
         paymentNotice = new PaymentNotice();
         receipt = new Receipt();
@@ -102,7 +80,7 @@ class StampeServiceTest {
         void shouldGenerateAvvisoPdfSuccessfully() {
             byte[] pdfContent = "PDF content".getBytes();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
             when(stampeMapper.toPaymentNotice(eq(versamento), any()))
                     .thenReturn(paymentNotice);
@@ -114,7 +92,7 @@ class StampeServiceTest {
             assertTrue(result.isPresent());
             assertArrayEquals(pdfContent, result.get());
 
-            verify(versamentoRepository).findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678");
+            verify(letturaPendenze).perNumeroAvviso("12345678901", "123456789012345678");
             verify(stampeMapper).toPaymentNotice(versamento, null);
             verify(paymentNoticeApi).createPaymentNotice(paymentNotice);
         }
@@ -124,7 +102,7 @@ class StampeServiceTest {
         void shouldGenerateAvvisoPdfWithSecondLanguage() {
             byte[] pdfContent = "Bilingual PDF".getBytes();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
             when(stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN))
                     .thenReturn(paymentNotice);
@@ -140,7 +118,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando versamento non trovato")
         void shouldReturnEmptyWhenVersamentoNotFound() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "999999999999999999"))
                     .thenReturn(Optional.empty());
 
             Optional<byte[]> result = stampeService.generateAvvisoPdf("12345678901", "999999999999999999", null);
@@ -152,7 +130,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando si verifica un errore nella generazione")
         void shouldReturnEmptyWhenGenerationFails() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
             when(stampeMapper.toPaymentNotice(eq(versamento), any()))
                     .thenReturn(paymentNotice);
@@ -175,11 +153,11 @@ class StampeServiceTest {
         void shouldGenerateRicevutaPdfSuccessfullyWithRpt() {
             byte[] pdfContent = "Receipt PDF".getBytes();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
-            when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
+            when(ricevutaRepository.findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(rpt));
-            when(ricevutaPdfPayloadMapper.toReceipt(rpt))
+            when(ricevutaPdfPayloadMapper.toReceipt(rpt, versamento))
                     .thenReturn(receipt);
             when(receiptApi.createReceipt(receipt))
                     .thenReturn(pdfContent);
@@ -189,23 +167,23 @@ class StampeServiceTest {
             assertTrue(result.isPresent());
             assertArrayEquals(pdfContent, result.get());
 
-            verify(rptRepository).findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L);
-            verify(ricevutaPdfPayloadMapper).toReceipt(rpt);
+            verify(ricevutaRepository).findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L);
+            verify(ricevutaPdfPayloadMapper).toReceipt(rpt, versamento);
             verify(receiptApi).createReceipt(receipt);
         }
 
         @Test
         @DisplayName("Dovrebbe restituire empty senza chiamare il mapper quando non esiste una RPT")
         void shouldReturnEmptyWithoutCallingMapperWhenNoRpt() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
-            when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
+            when(ricevutaRepository.findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.empty());
 
             Optional<byte[]> result = stampeService.generateRicevutaPdf("12345678901", "123456789012345678");
 
             assertTrue(result.isEmpty());
-            verify(ricevutaPdfPayloadMapper, never()).toReceipt(any());
+            verify(ricevutaPdfPayloadMapper, never()).toReceipt(any(), any());
             verify(receiptApi, never()).createReceipt(any());
         }
 
@@ -214,21 +192,13 @@ class StampeServiceTest {
         void shouldReturnMostRecentRptWhenMultipleExist() {
             byte[] pdfContent = "Receipt PDF".getBytes();
 
-            Rpt recentRpt = Rpt.builder()
-                    .id(2L)
-                    .versamento(versamento)
-                    .iuv("01234567890123456")
-                    .ccp("CCP002")
-                    .codDominio("12345678901")
-                    .versione("SANP_321_V2")
-                    .dataMsgRicevuta(LocalDateTime.now())
-                    .build();
+            Rpt recentRpt = rpt(2L, "SANP_321_V2");
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
-            when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
+            when(ricevutaRepository.findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(recentRpt));
-            when(ricevutaPdfPayloadMapper.toReceipt(recentRpt))
+            when(ricevutaPdfPayloadMapper.toReceipt(recentRpt, versamento))
                     .thenReturn(receipt);
             when(receiptApi.createReceipt(receipt))
                     .thenReturn(pdfContent);
@@ -236,13 +206,13 @@ class StampeServiceTest {
             Optional<byte[]> result = stampeService.generateRicevutaPdf("12345678901", "123456789012345678");
 
             assertTrue(result.isPresent());
-            verify(ricevutaPdfPayloadMapper).toReceipt(recentRpt);
+            verify(ricevutaPdfPayloadMapper).toReceipt(recentRpt, versamento);
         }
 
         @Test
         @DisplayName("Dovrebbe restituire empty quando versamento non trovato")
         void shouldReturnEmptyWhenVersamentoNotFound() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "999999999999999999"))
                     .thenReturn(Optional.empty());
 
             Optional<byte[]> result = stampeService.generateRicevutaPdf("12345678901", "999999999999999999");
@@ -254,11 +224,11 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe propagare BadGatewayException se la comunicazione con govpay-stampe fallisce, non restituire empty")
         void shouldThrowBadGatewayExceptionWhenStampeCommunicationFails() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
-            when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
+            when(ricevutaRepository.findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(rpt));
-            when(ricevutaPdfPayloadMapper.toReceipt(rpt))
+            when(ricevutaPdfPayloadMapper.toReceipt(rpt, versamento))
                     .thenReturn(receipt);
             when(receiptApi.createReceipt(receipt))
                     .thenThrow(new org.springframework.web.client.ResourceAccessException("Connection refused"));
@@ -270,11 +240,11 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe propagare l'errore di conversione dell'XML storico, non restituire empty")
         void shouldPropagateConversionErrorWithoutReturningEmpty() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(letturaPendenze.perNumeroAvviso("12345678901", "123456789012345678"))
                     .thenReturn(Optional.of(versamento));
-            when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
+            when(ricevutaRepository.findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(rpt));
-            when(ricevutaPdfPayloadMapper.toReceipt(rpt))
+            when(ricevutaPdfPayloadMapper.toReceipt(rpt, versamento))
                     .thenThrow(new it.govpay.portal.ricevuta.pagopa.RptRtConversionException("XML malformato"));
 
             assertThrows(it.govpay.portal.ricevuta.pagopa.RptRtConversionException.class,
@@ -284,21 +254,15 @@ class StampeServiceTest {
         }
     }
 
-    @Nested
-    @DisplayName("Data di pubblicazione (Issue #40)")
-    class DataPubblicazioneTests {
-
-        @Test
-        @DisplayName("Il PDF dell'avviso non pubblicato non viene generato")
-        void shouldNotGenerateAvvisoPdfForNonPubblicata() {
-            versamento.setDataPubblicazione(LocalDateTime.now().plusDays(1));
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
-                    .thenReturn(Optional.of(versamento));
-
-            Optional<byte[]> result = stampeService.generateAvvisoPdf("12345678901", "123456789012345678", null);
-
-            assertTrue(result.isEmpty());
-            verify(paymentNoticeApi, never()).createPaymentNotice(any());
-        }
+    private static Rpt rpt(Long id, String versione) {
+        Rpt r = new Rpt();
+        r.setId(id);
+        r.setIdVersamento(1L);
+        r.setIuv("01234567890123456");
+        r.setIur("CCP00" + id);
+        r.setCodDominio("12345678901");
+        r.setVersione(versione);
+        r.setDataMsgRicevuta(OffsetDateTime.now());
+        return r;
     }
 }

@@ -18,16 +18,18 @@ import it.gov.pagopa.pagopa_api.pa.pafornode.CtReceiptV2;
 import it.gov.pagopa.pagopa_api.pa.pafornode.CtSubject;
 import it.gov.pagopa.pagopa_api.pa.pafornode.CtTransferPA;
 import it.gov.pagopa.pagopa_api.pa.pafornode.CtTransferPAReceiptV2;
+import it.govpay.pendenze.entity.Pendenza;
+import it.govpay.pendenze.entity.Rpt;
+import it.govpay.pendenze.ricevuta.pagopa.JaxbUtils;
 import it.govpay.portal.config.GovPayStampeClientConfig;
 import it.govpay.portal.dominio.DominioLogoCodec;
 import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.Rpt;
 import it.govpay.portal.entity.Uo;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.repository.DominioLogoRepository;
+import it.govpay.portal.repository.DominioRepository;
 import it.govpay.portal.repository.UoRepository;
-import it.govpay.portal.ricevuta.pagopa.JaxbUtils;
 import it.govpay.portal.ricevuta.pagopa.RptRtConversionException;
+import it.govpay.portal.util.DateRoma;
 import it.govpay.stampe.client.model.Payer;
 import it.govpay.stampe.client.model.Receipt;
 import it.govpay.stampe.client.model.ReceiptItem;
@@ -73,19 +75,24 @@ public class RicevutaPdfPayloadMapper {
     private static final int MAX_OGGETTO = 140;
 
     private final UoRepository uoRepository;
+    private final DominioRepository dominioRepository;
     private final DominioLogoRepository dominioLogoRepository;
     private final GovPayStampeClientConfig stampeConfig;
 
-    public RicevutaPdfPayloadMapper(UoRepository uoRepository, DominioLogoRepository dominioLogoRepository,
-            GovPayStampeClientConfig stampeConfig) {
+    public RicevutaPdfPayloadMapper(UoRepository uoRepository, DominioRepository dominioRepository,
+            DominioLogoRepository dominioLogoRepository, GovPayStampeClientConfig stampeConfig) {
         this.uoRepository = uoRepository;
+        this.dominioRepository = dominioRepository;
         this.dominioLogoRepository = dominioLogoRepository;
         this.stampeConfig = stampeConfig;
     }
 
-    public Receipt toReceipt(Rpt rpt) {
-        Versamento v = rpt.getVersamento();
-        Dominio d = v != null ? v.getDominio() : null;
+    /**
+     * @param rpt  ricevuta da stampare
+     * @param v    pendenza della ricevuta
+     */
+    public Receipt toReceipt(Rpt rpt, Pendenza v) {
+        Dominio d = v != null ? dominioRepository.findById(v.getIdDominio()).orElse(null) : null;
         DatiStoriciRicevuta dati = datiStoriciDi(rpt);
 
         Receipt receipt = new Receipt();
@@ -100,13 +107,13 @@ public class RicevutaPdfPayloadMapper {
         receipt.setApplicationDate(dati.applicationDate());
         receipt.setStatus(mapStatus(rpt.getCodEsitoPagamento()));
         receipt.setCreditorReferenceId(rpt.getIuv());
-        receipt.setReceiptId(rpt.getCcp());
+        receipt.setReceiptId(rpt.getIur());
         receipt.setObjectVersion(mapVersione(rpt.getVersione()));
         receipt.setItems(dati.items());
         return receipt;
     }
 
-    private static String causaleOf(Versamento v) {
+    private static String causaleOf(Pendenza v) {
         String causale = v.getCausaleVersamento();
         return causale != null ? causale : "";
     }
@@ -246,7 +253,7 @@ public class RicevutaPdfPayloadMapper {
             RPT rpTelematico = JaxbUtils.toRPT(rpt.getXmlRpt());
             return rpTelematico.getDataOraMessaggioRichiesta();
         }
-        return rpt.getDataMsgRichiesta();
+        return DateRoma.toLocalDateTime(rpt.getDataMsgRichiesta());
     }
 
     private DatiStoriciRicevuta datiStoriciDaCtReceipt(Rpt rpt) throws JAXBException {

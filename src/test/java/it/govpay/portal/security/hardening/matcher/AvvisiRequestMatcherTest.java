@@ -26,8 +26,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import it.govpay.common.configurazione.model.GoogleCaptcha;
 import it.govpay.common.configurazione.model.Hardening;
 import it.govpay.portal.config.SpidUserDetails;
-import it.govpay.portal.entity.Versamento;
-import it.govpay.portal.repository.VersamentoRepository;
+import it.govpay.portal.lettura.LetturaPendenze;
 import it.govpay.portal.service.ConfigurazioneService;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,7 +37,7 @@ class AvvisiRequestMatcherTest {
     private ConfigurazioneService configurazioneService;
 
     @Mock
-    private VersamentoRepository versamentoRepository;
+    private LetturaPendenze letturaPendenze;
 
     private AvvisiRequestMatcher matcher;
 
@@ -50,7 +49,7 @@ class AvvisiRequestMatcherTest {
     @BeforeEach
     void setUp() {
         matcher = new AvvisiRequestMatcher("/pendenze/*/*/avviso", HttpMethod.GET,
-                configurazioneService, versamentoRepository);
+                configurazioneService, letturaPendenze);
     }
 
     @AfterEach
@@ -109,7 +108,7 @@ class AvvisiRequestMatcherTest {
 
             assertTrue(result);
             verifyNoInteractions(configurazioneService);
-            verifyNoInteractions(versamentoRepository);
+            verifyNoInteractions(letturaPendenze);
         }
     }
 
@@ -130,7 +129,7 @@ class AvvisiRequestMatcherTest {
             boolean result = matcher.matches(request);
 
             assertTrue(result);
-            verifyNoInteractions(versamentoRepository);
+            verifyNoInteractions(letturaPendenze);
         }
     }
 
@@ -144,9 +143,9 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
+            when(letturaPendenze.esistePerNumeroAvvisoESessione(
                     ID_DOMINIO, NUMERO_AVVISO, VALID_UUID))
-                    .thenReturn(Optional.of(new Versamento()));
+                    .thenReturn(true);
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, NUMERO_AVVISO);
             request.setParameter("UUID", VALID_UUID);
@@ -154,7 +153,7 @@ class AvvisiRequestMatcherTest {
             boolean result = matcher.matches(request);
 
             assertTrue(result);
-            verify(versamentoRepository).findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
+            verify(letturaPendenze).esistePerNumeroAvvisoESessione(
                     ID_DOMINIO, NUMERO_AVVISO, VALID_UUID);
         }
 
@@ -164,9 +163,9 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndIuvVersamentoAndIdSessione(
+            when(letturaPendenze.esistePerIuvESessione(
                     ID_DOMINIO, IUV, VALID_UUID))
-                    .thenReturn(Optional.of(new Versamento()));
+                    .thenReturn(true);
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, IUV);
             request.setParameter("UUID", VALID_UUID);
@@ -174,7 +173,7 @@ class AvvisiRequestMatcherTest {
             boolean result = matcher.matches(request);
 
             assertTrue(result);
-            verify(versamentoRepository).findByDominioCodDominioAndIuvVersamentoAndIdSessione(
+            verify(letturaPendenze).esistePerIuvESessione(
                     ID_DOMINIO, IUV, VALID_UUID);
         }
 
@@ -184,9 +183,9 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
+            when(letturaPendenze.esistePerNumeroAvvisoESessione(
                     ID_DOMINIO, NUMERO_AVVISO, "invalid-uuid"))
-                    .thenReturn(Optional.empty());
+                    .thenReturn(false);
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, NUMERO_AVVISO);
             request.setParameter("UUID", "invalid-uuid");
@@ -210,7 +209,7 @@ class AvvisiRequestMatcherTest {
 
             // Senza ReCaptcha valido, dovrebbe negare
             assertFalse(result);
-            verifyNoInteractions(versamentoRepository);
+            verifyNoInteractions(letturaPendenze);
         }
 
         @Test
@@ -227,7 +226,7 @@ class AvvisiRequestMatcherTest {
 
             // Senza ReCaptcha valido, dovrebbe negare
             assertFalse(result);
-            verifyNoInteractions(versamentoRepository);
+            verifyNoInteractions(letturaPendenze);
         }
     }
 
@@ -258,7 +257,7 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
+            when(letturaPendenze.esistePerNumeroAvvisoESessione(
                     any(), any(), any()))
                     .thenThrow(new RuntimeException("DB error"));
 
@@ -293,7 +292,7 @@ class AvvisiRequestMatcherTest {
         @DisplayName("Costruttore senza metodo dovrebbe funzionare")
         void constructorWithoutMethodShouldWork() {
             AvvisiRequestMatcher m = new AvvisiRequestMatcher("/pendenze/*/*/avviso",
-                    configurazioneService, versamentoRepository);
+                    configurazioneService, letturaPendenze);
             assertNotNull(m);
         }
     }

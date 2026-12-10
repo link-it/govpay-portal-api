@@ -43,14 +43,15 @@ import it.govpay.common.entity.ConnettoreEntity;
 public class GovPayPortalApplication extends SpringBootServletInitializer {
 
     /**
-     * Persistence unit del portale: le entità proprie più le sole entità di govpay-common
+     * Persistence unit del portale: le entità proprie (anagrafiche), quelle del modello v3
+     * delle pendenze di govpay-common-pendenze e le sole entità di govpay-common
      * effettivamente utilizzate. Sta qui, e non in una @Configuration a parte, perché deve
      * essere visibile anche agli slice test @DataJpaTest.
      */
     @Bean
     PersistenceManagedTypes persistenceManagedTypes(ResourceLoader resourceLoader) {
         PersistenceManagedTypes scanned = new PersistenceManagedTypesScanner(resourceLoader)
-            .scan("it.govpay.portal.entity");
+            .scan("it.govpay.portal.entity", "it.govpay.pendenze.entity");
         List<String> classes = new ArrayList<>(scanned.getManagedClassNames());
         classes.add(ConnettoreEntity.class.getName());
         classes.add(ConfigurazioneEntity.class.getName());

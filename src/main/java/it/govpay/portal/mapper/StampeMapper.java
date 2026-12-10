@@ -4,11 +4,15 @@ import java.math.BigDecimal;
 
 import org.springframework.stereotype.Component;
 
+import it.govpay.pendenze.entity.Debitore;
+import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.portal.config.GovPayStampeClientConfig;
 import it.govpay.portal.dominio.DominioLogoCodec;
-import it.govpay.portal.repository.DominioLogoRepository;
 import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.Versamento;
+import it.govpay.portal.lettura.LetturaPendenze;
+import it.govpay.portal.repository.DominioLogoRepository;
+import it.govpay.portal.repository.DominioRepository;
+import it.govpay.portal.util.DateRoma;
 import it.govpay.portal.model.LinguaSecondaria;
 import it.govpay.portal.util.IuvUtils;
 import it.govpay.stampe.client.model.Amount;
@@ -22,19 +26,25 @@ import it.govpay.stampe.client.model.PaymentNotice;
 public class StampeMapper {
 
     private final DominioLogoRepository dominioLogoRepository;
+    private final DominioRepository dominioRepository;
     private final GovPayStampeClientConfig stampeConfig;
 
-    public StampeMapper(DominioLogoRepository dominioLogoRepository, GovPayStampeClientConfig stampeConfig) {
+    public StampeMapper(DominioLogoRepository dominioLogoRepository, DominioRepository dominioRepository,
+            GovPayStampeClientConfig stampeConfig) {
         this.dominioLogoRepository = dominioLogoRepository;
+        this.dominioRepository = dominioRepository;
         this.stampeConfig = stampeConfig;
     }
 
     /**
-     * Converte un Versamento in un PaymentNotice per la generazione del PDF avviso.
+     * Converte una pendenza in un PaymentNotice per la generazione del PDF avviso. Il debitore
+     * e' quello associato all'opzione di pagamento della pendenza.
      */
-    public PaymentNotice toPaymentNotice(Versamento versamento, LinguaSecondaria linguaSecondaria) {
+    public PaymentNotice toPaymentNotice(Pendenza versamento, LinguaSecondaria linguaSecondaria) {
         PaymentNotice notice = new PaymentNotice();
-        Dominio dominio = versamento.getDominio();
+        Dominio dominio = dominioRepository.findById(versamento.getIdDominio())
+                .orElseThrow(() -> new IllegalStateException("Dominio della pendenza non censito: id "
+                        + versamento.getIdDominio()));
 
         // Lingua principale
         notice.setLanguage(Languages.IT);
@@ -61,17 +71,18 @@ public class StampeMapper {
         notice.setCreditor(creditor);
 
         // Debitore
+        Debitore debitore = LetturaPendenze.debitoreDi(versamento);
         Debtor debtor = new Debtor();
-        debtor.setFiscalCode(versamento.getDebitoreIdentificativo());
-        debtor.setFullName(versamento.getDebitoreAnagrafica());
-        if (versamento.getDebitoreIndirizzo() != null) {
-            debtor.setAddressLine1(versamento.getDebitoreIndirizzo() +
-                    (versamento.getDebitoreCivico() != null ? ", " + versamento.getDebitoreCivico() : ""));
+        debtor.setFiscalCode(debitore.getIdentificativo());
+        debtor.setFullName(debitore.getAnagrafica());
+        if (debitore.getIndirizzo() != null) {
+            debtor.setAddressLine1(debitore.getIndirizzo() +
+                    (debitore.getCivico() != null ? ", " + debitore.getCivico() : ""));
         }
-        if (versamento.getDebitoreLocalita() != null) {
-            debtor.setAddressLine2((versamento.getDebitoreCap() != null ? versamento.getDebitoreCap() + " " : "") +
-                    versamento.getDebitoreLocalita() +
-                    (versamento.getDebitoreProvincia() != null ? " (" + versamento.getDebitoreProvincia() + ")" : ""));
+        if (debitore.getLocalita() != null) {
+            debtor.setAddressLine2((debitore.getCap() != null ? debitore.getCap() + " " : "") +
+                    debitore.getLocalita() +
+                    (debitore.getProvincia() != null ? " (" + debitore.getProvincia() + ")" : ""));
         }
         notice.setDebtor(debtor);
 
@@ -80,13 +91,11 @@ public class StampeMapper {
 
         // Importo e dati pagamento
         Amount fullAmount = new Amount();
-        fullAmount.setAmount(versamento.getImportoTotale());
+        fullAmount.setAmount(versamento.getImporto());
         fullAmount.setNoticeNumber(versamento.getNumeroAvviso());
         fullAmount.setQrcode(IuvUtils.buildQrCode002(dominio.getCodDominio(), 0, 0, null,
-                BigDecimal.valueOf(versamento.getImportoTotale()), versamento.getNumeroAvviso()));
-        if (versamento.getDataScadenza() != null) {
-            fullAmount.setDueDate(versamento.getDataScadenza().toLocalDate());
-        }
+                BigDecimal.valueOf(versamento.getImporto()), versamento.getNumeroAvviso()));
+        fullAmount.setDueDate(DateRoma.toLocalDate(versamento.getDataScadenzaAvviso()));
         notice.setFull(fullAmount);
 
         // Logo del creditore: byte dell'immagine, non il testo base64 salvato in colonna
@@ -138,7 +147,7 @@ public class StampeMapper {
         };
     }
 
-    private String getCausale(Versamento versamento) {
+    private String getCausale(Pendenza versamento) {
         if (versamento.getCausaleVersamento() == null) {
             return "";
         }
