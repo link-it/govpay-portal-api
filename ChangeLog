@@ -1,3 +1,33 @@
+2026-12-10  Giuliano Pintori <pintori@link.it>
+
+	* [Pendenze] #58 Lettura di pendenze, avvisi e ricevute con il modello v3,
+	tramite le entita' di govpay-common-pendenze. Richiede lo schema 3.11.0.
+	- Visibilita': elenco e dettaglio mostrano all'utente le pendenze delle
+	opzioni di pagamento di cui e' debitore, anche con piu' debitori sulla
+	stessa posizione (la colonna versamenti.debitore_identificativo delle
+	pendenze v3 non contiene il debitore).
+	- Le pendenze senza opzione di pagamento non sono restituite da nessuna
+	operazione (elenco, dettaglio, avviso, ricevuta): 404.
+	- Data di pubblicazione letta dalla posizione debitoria (#57): una
+	posizione con data futura non e' visibile fino a quel giorno, in
+	Europe/Rome.
+	- Stati: ESEGUITA comprende eseguito, incassato, eseguito su altro canale
+	ed eseguito senza RPT, nel dettaglio, nel filtro dell'elenco e nello stato
+	dell'avviso (prima gli ultimi due risultavano sconosciuti).
+	- Indirizzo del debitore nell'avviso PDF preso dal debitore dell'opzione.
+	- Date restituite in Europe/Rome, compresa dataOperazione della ricevuta
+	JSON (#47 punto 1). Test sulle date lette dal database (ora legale e
+	solare, a cavallo della mezzanotte, scadenze), eseguito anche su
+	PostgreSQL con lo schema del core, con JVM e database in Europe/Rome e in
+	UTC.
+	- Classi JAXB dei tracciati pagoPA e relativi adapter presi dalla
+	libreria: eliminati gli XSD, JaxbUtils e gli adapter del portale e la
+	generazione JAXB nel pom (#47 punto 2).
+	- Eliminate le entita' e i repository legacy Versamento, SingoloVersamento
+	e Rpt, e le classi non piu' usate GovPayService e GovPayPendenzeMapper.
+	- Test sullo schema reale (copia di quello di govpay-pendenze-api) con
+	ddl-auto=validate.
+
 2026-12-09  Giuliano Pintori <pintori@link.it>
 
 	* [Pendenze] #52 La causale del versamento si legge in chiaro, senza

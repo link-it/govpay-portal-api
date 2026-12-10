@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Optional;
 
@@ -18,12 +18,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import it.govpay.portal.config.GovPayStampeClientConfig;
+import it.govpay.pendenze.entity.Debitore;
+import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.StatoVersamento;
 import it.govpay.portal.entity.Stazione;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.model.LinguaSecondaria;
 import it.govpay.portal.repository.DominioLogoRepository;
+import it.govpay.portal.repository.DominioRepository;
+import it.govpay.portal.support.PendenzeV3;
 import it.govpay.stampe.client.model.Languages;
 import it.govpay.stampe.client.model.PaymentNotice;
 import tools.jackson.databind.JsonNode;
@@ -35,17 +37,21 @@ class StampeMapperTest {
     @Mock
     private DominioLogoRepository dominioLogoRepository;
 
+    @Mock
+    private DominioRepository dominioRepository;
+
     private final GovPayStampeClientConfig stampeConfig = new GovPayStampeClientConfig();
 
     private StampeMapper stampeMapper;
 
     private Dominio dominio;
     private Stazione stazione;
-    private Versamento versamento;
+    private Pendenza versamento;
+    private Debitore debitore;
 
     @BeforeEach
     void setUp() {
-        stampeMapper = new StampeMapper(dominioLogoRepository, stampeConfig);
+        stampeMapper = new StampeMapper(dominioLogoRepository, dominioRepository, stampeConfig);
 
         stazione = Stazione.builder()
                 .id(1L)
@@ -54,31 +60,22 @@ class StampeMapperTest {
                 .build();
 
         dominio = Dominio.builder()
-                .id(1L)
+                .id(PendenzeV3.ID_DOMINIO)
                 .codDominio("12345678901")
                 .ragioneSociale("Comune di Test")
                 .stazione(stazione)
                 .cbill("ABCDE")
                 .build();
 
-        versamento = Versamento.builder()
-                .id(1L)
-                .dominio(dominio)
-                .numeroAvviso("123456789012345678")
-                .iuvVersamento("01234567890123456")
-                .importoTotale(150.50)
-                .debitoreIdentificativo("RSSMRA80A01H501U")
-                .debitoreAnagrafica("Mario Rossi")
-                .debitoreIndirizzo("Via Roma")
-                .debitoreCivico("1")
-                .debitoreCap("00100")
-                .debitoreLocalita("Roma")
-                .debitoreProvincia("RM")
-                .causaleVersamento("Pagamento TARI 2024")
-                .dataScadenza(LocalDateTime.of(2024, 12, 31, 23, 59))
-                .statoVersamento(StatoVersamento.NON_ESEGUITO)
-                .singoliVersamenti(new ArrayList<>())
-                .build();
+        lenient().when(dominioRepository.findById(PendenzeV3.ID_DOMINIO)).thenReturn(Optional.of(dominio));
+
+        debitore = PendenzeV3.debitore("RSSMRA80A01H501U");
+        versamento = PendenzeV3.pendenza(debitore, null);
+        versamento.setNumeroAvviso("123456789012345678");
+        versamento.setIuv("01234567890123456");
+        versamento.setImporto(150.50);
+        versamento.setCausaleVersamento("Pagamento TARI 2024");
+        versamento.setDataScadenzaAvviso(OffsetDateTime.of(2024, 12, 31, 23, 59, 0, 0, ZoneOffset.ofHours(1)));
     }
 
     @Nested
@@ -112,7 +109,7 @@ class StampeMapperTest {
             assertEquals(150.50, notice.getFull().getAmount());
             assertEquals("123456789012345678", notice.getFull().getNoticeNumber());
             assertNotNull(notice.getFull().getQrcode());
-            assertNotNull(notice.getFull().getDueDate());
+            assertEquals(java.time.LocalDate.of(2024, 12, 31), notice.getFull().getDueDate());
 
             // Postal disabled
             assertFalse(notice.getPostal());
@@ -175,11 +172,11 @@ class StampeMapperTest {
         @Test
         @DisplayName("Dovrebbe gestire versamento senza indirizzo debitore")
         void shouldHandleVersamentoWithoutDebtorAddress() {
-            versamento.setDebitoreIndirizzo(null);
-            versamento.setDebitoreCivico(null);
-            versamento.setDebitoreLocalita(null);
-            versamento.setDebitoreCap(null);
-            versamento.setDebitoreProvincia(null);
+            debitore.setIndirizzo(null);
+            debitore.setCivico(null);
+            debitore.setLocalita(null);
+            debitore.setCap(null);
+            debitore.setProvincia(null);
 
             PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, null);
 
@@ -191,7 +188,7 @@ class StampeMapperTest {
         @Test
         @DisplayName("Dovrebbe gestire versamento senza data scadenza")
         void shouldHandleVersamentoWithoutDueDate() {
-            versamento.setDataScadenza(null);
+            versamento.setDataScadenzaAvviso(null);
 
             PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, null);
 

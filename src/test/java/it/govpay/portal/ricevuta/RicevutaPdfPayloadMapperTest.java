@@ -11,6 +11,8 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Optional;
 
@@ -25,12 +27,14 @@ import it.gov.digitpa.schemas._2011.pagamenti.RPT;
 import it.gov.digitpa.schemas._2011.pagamenti.RT;
 import it.gov.digitpa.schemas._2011.pagamenti.StTipoIdentificativoUnivocoPersFG;
 import it.govpay.portal.config.GovPayStampeClientConfig;
+import it.govpay.pendenze.entity.Pendenza;
+import it.govpay.pendenze.entity.Rpt;
 import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.Rpt;
 import it.govpay.portal.entity.Uo;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.repository.DominioLogoRepository;
+import it.govpay.portal.repository.DominioRepository;
 import it.govpay.portal.repository.UoRepository;
+import it.govpay.portal.support.PendenzeV3;
 import it.govpay.stampe.client.model.Receipt;
 import it.govpay.stampe.client.model.ReceiptItem;
 import it.govpay.stampe.client.model.ReceiptItemStatus;
@@ -48,10 +52,40 @@ import tools.jackson.databind.json.JsonMapper;
 class RicevutaPdfPayloadMapperTest {
 
     private final UoRepository uoRepository = mock(UoRepository.class);
+    private final DominioRepository dominioRepository = dominioRepository();
     private final DominioLogoRepository dominioLogoRepository = mock(DominioLogoRepository.class);
     private final GovPayStampeClientConfig stampeConfig = new GovPayStampeClientConfig();
     private final RicevutaPdfPayloadMapper mapper =
-            new RicevutaPdfPayloadMapper(uoRepository, dominioLogoRepository, stampeConfig);
+            new RicevutaPdfPayloadMapper(uoRepository, dominioRepository, dominioLogoRepository, stampeConfig);
+
+    /** Ricevuta e pendenza a cui appartiene. */
+    private record Caso(Rpt rpt, Pendenza pendenza) {
+    }
+
+    private Receipt stampa(Caso caso) {
+        return mapper.toReceipt(caso.rpt(), caso.pendenza());
+    }
+
+    private static DominioRepository dominioRepository() {
+        DominioRepository repository = mock(DominioRepository.class);
+        when(repository.findById(42L)).thenReturn(Optional.of(Dominio.builder()
+                .id(42L).codDominio("12345678901").ragioneSociale("Comune di Test").build()));
+        when(repository.findById(1L)).thenReturn(Optional.of(Dominio.builder()
+                .id(1L).codDominio("12345678901").ragioneSociale("Comune di Prova").build()));
+        return repository;
+    }
+
+    /**
+     * Pendenza del dominio indicato. Il debitore corrente e' deliberatamente diverso dal soggetto
+     * pagatore storico della RT: se il mapper tornasse a leggerlo dalla pendenza, i test sul payer
+     * lo scoprirebbero.
+     */
+    private static Pendenza pendenza(long idDominio, String causale) {
+        Pendenza p = PendenzeV3.pendenza(PendenzeV3.debitore("DBTATT00A00A000A"), null);
+        p.setIdDominio(idDominio);
+        p.setCausaleVersamento(causale);
+        return p;
+    }
 
     // ---------- Loghi come byte dell'immagine (issue #33) ----------
 
@@ -62,7 +96,7 @@ class RicevutaPdfPayloadMapperTest {
         byte[] inColonna = Base64.getEncoder().encodeToString(IMMAGINE).getBytes(StandardCharsets.UTF_8);
         when(dominioLogoRepository.findLogoByCodDominio("12345678901")).thenReturn(Optional.of(inColonna));
 
-        Receipt receipt = mapper.toReceipt(rptSanp230(true));
+        Receipt receipt = stampa(rptSanp230(true));
 
         assertThat(receipt.getCreditorLogo()).isEqualTo(IMMAGINE);
         JsonNode json = json(receipt);
@@ -74,7 +108,7 @@ class RicevutaPdfPayloadMapperTest {
     void creditorLogoAssenteMandatoVuoto() throws JAXBException {
         when(dominioLogoRepository.findLogoByCodDominio("12345678901")).thenReturn(Optional.empty());
 
-        Receipt receipt = mapper.toReceipt(rptSanp230(true));
+        Receipt receipt = stampa(rptSanp230(true));
 
         assertThat(receipt.getCreditorLogo()).isEmpty();
         // campo obbligatorio nel contratto: presente, vuoto
@@ -85,7 +119,7 @@ class RicevutaPdfPayloadMapperTest {
     void pagopaLogoDallaConfigurazioneUriDataMandatoComeByte() throws JAXBException {
         stampeConfig.getLogo().setPagopa("data:image/png;base64," + Base64.getEncoder().encodeToString(IMMAGINE));
 
-        Receipt receipt = mapper.toReceipt(rptSanp230(true));
+        Receipt receipt = stampa(rptSanp230(true));
 
         assertThat(receipt.getPagopaLogo()).isEqualTo(IMMAGINE);
         assertThat(json(receipt).get("pagopa_logo").asString()).isEqualTo(Base64.getEncoder().encodeToString(IMMAGINE));
@@ -93,7 +127,7 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void pagopaLogoNonConfiguratoMandatoVuoto() throws JAXBException {
-        Receipt receipt = mapper.toReceipt(rptSanp230(true));
+        Receipt receipt = stampa(rptSanp230(true));
 
         assertThat(receipt.getPagopaLogo()).isEmpty();
     }
@@ -107,9 +141,9 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void sanp230LeggeDataOperazioneDallRptEDataApplicativaDallaRt() throws JAXBException {
-        Rpt rpt = rptSanp230(true);
+        Caso rpt = rptSanp230(true);
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         // RPT.dataOraMessaggioRichiesta = 2026-06-09T08:15 -> non mezzanotte, ore/minuti visibili
         assertThat(receipt.getOperationDate()).isEqualTo("09/06/2026 08:15");
@@ -119,20 +153,20 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void sanp230SenzaXmlRptRipiegaSullaColonnaDataMsgRichiesta() throws JAXBException {
-        Rpt rpt = rptSanp230(false);
+        Caso rpt = rptSanp230(false);
         // mezzanotte esatta -> la data operazione deve mostrare solo la data
-        rpt.setDataMsgRichiesta(LocalDateTime.of(2026, 6, 9, 0, 0, 0));
+        rpt.rpt().setDataMsgRichiesta(OffsetDateTime.of(2026, 6, 9, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getOperationDate()).isEqualTo("09/06/2026");
     }
 
     @Test
     void sanp230UsaIlSoggettoPagatoreDellaRtNonIlDebitoreCorrenteDellaPendenza() throws JAXBException {
-        Rpt rpt = rptSanp230(true);
+        Caso rpt = rptSanp230(true);
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getPayer().getFiscalCode()).isEqualTo("RSSMRA80A01H501U");
         assertThat(receipt.getPayer().getFullName()).isEqualTo("Mario Rossi (storico RT)");
@@ -142,9 +176,9 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void sanp230TroncaIndirizzoELocalitaDelPagatoreA70Caratteri() throws JAXBException {
-        Rpt rpt = rptSanp230ConIndirizzoPagatoreLungo();
+        Caso rpt = rptSanp230ConIndirizzoPagatoreLungo();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getPayer().getAddress()).hasSizeLessThanOrEqualTo(70);
         assertThat(receipt.getPayer().getLocation()).hasSizeLessThanOrEqualTo(70);
@@ -152,19 +186,19 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void sanp230TroncaLaCausaleA140Caratteri() throws JAXBException {
-        Rpt rpt = rptSanp230(true);
-        rpt.getVersamento().setCausaleVersamento("A".repeat(141));
+        Caso rpt = rptSanp230(true);
+        rpt.pendenza().setCausaleVersamento("A".repeat(141));
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getPaymentSubject()).hasSize(140);
     }
 
     @Test
     void sanp230UsaLeVociDellaRtConIurVeroEStatoPerImporto() throws JAXBException {
-        Rpt rpt = rptSanp230(true);
+        Caso rpt = rptSanp230(true);
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getItems()).hasSize(2);
         ReceiptItem eseguita = receipt.getItems().get(0);
@@ -181,7 +215,7 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void organizationLeggeIndirizzoDallUnitaOperativaEc() throws JAXBException {
-        Rpt rpt = rptSanp230(true);
+        Caso rpt = rptSanp230(true);
         Uo ec = new Uo();
         ec.setUoIndirizzo("Piazza Duomo");
         ec.setUoCivico("1");
@@ -190,7 +224,7 @@ class RicevutaPdfPayloadMapperTest {
         ec.setUoProvincia("MI");
         when(uoRepository.findByDominioIdAndCodUo(eq(42L), eq("EC"))).thenReturn(Optional.of(ec));
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getOrganization().getAddress()).isEqualTo("Piazza Duomo, 1");
         assertThat(receipt.getOrganization().getLocation()).isEqualTo("20100 Milano (MI)");
@@ -198,16 +232,16 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void organizationHaIndirizzoVuotoSeLUnitaOperativaEcNonEsiste() throws JAXBException {
-        Rpt rpt = rptSanp230(true);
+        Caso rpt = rptSanp230(true);
         // uoRepository senza stub -> Optional.empty() di default
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getOrganization().getAddress()).isEmpty();
         assertThat(receipt.getOrganization().getLocation()).isEmpty();
     }
 
-    private static Rpt rptSanp230(boolean conXmlRpt) throws JAXBException {
+    private static Caso rptSanp230(boolean conXmlRpt) throws JAXBException {
         RT rt = new RT();
         rt.setVersioneOggetto("6.2");
         CtDominio dominioRt = new CtDominio();
@@ -249,44 +283,28 @@ class RicevutaPdfPayloadMapperTest {
 
         rt.setDatiPagamento(dati);
 
-        Dominio d = Dominio.builder()
-                .id(42L)
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
-
-        Versamento v = Versamento.builder()
-                .dominio(d)
-                .causaleVersamento("Causale versamento corrente (non e' la voce della ricevuta)")
-                // Debitore corrente deliberatamente diverso dal soggetto pagatore storico della
-                // RT: se il mapper tornasse a leggerlo da qui, i test sul payer lo scoprirebbero.
-                .debitoreAnagrafica("Debitore attuale, diverso da quello storico")
-                .debitoreIdentificativo("DBTATT00A00A000A")
-                .build();
-
-        Rpt.RptBuilder builder = Rpt.builder()
-                .versamento(v)
-                .iuv("IUV900000004")
-                .ccp("CCP900000004")
-                .codDominio("12345678901")
-                .versione("SANP_230")
-                .codEsitoPagamento(2)
-                .importoTotalePagato(16.00)
-                // Diversa dalla data vera nella RPT: se il mapper ripiegasse comunque su questa
-                // colonna anche con xml_rpt presente, il test del caso "con xmlRpt" lo scoprirebbe.
-                .dataMsgRichiesta(LocalDateTime.of(2000, 1, 1, 0, 0, 0))
-                .xmlRt(marshal(RT.class, rt));
+        Rpt rpt = new Rpt();
+        rpt.setIuv("IUV900000004");
+        rpt.setIur("CCP900000004");
+        rpt.setCodDominio("12345678901");
+        rpt.setVersione("SANP_230");
+        rpt.setCodEsitoPagamento(2);
+        rpt.setImportoTotalePagato(16.00);
+        // Diversa dalla data vera nella RPT: se il mapper ripiegasse comunque su questa
+        // colonna anche con xml_rpt presente, il test del caso "con xmlRpt" lo scoprirebbe.
+        rpt.setDataMsgRichiesta(OffsetDateTime.of(2000, 1, 1, 0, 0, 0, 0, ZoneOffset.ofHours(1)));
+        rpt.setXmlRt(marshal(RT.class, rt));
 
         if (conXmlRpt) {
             RPT rpTelematico = new RPT();
             rpTelematico.setDataOraMessaggioRichiesta(LocalDateTime.of(2026, 6, 9, 8, 15, 0));
-            builder.xmlRpt(marshal(RPT.class, rpTelematico));
+            rpt.setXmlRpt(marshal(RPT.class, rpTelematico));
         }
 
-        return builder.build();
+        return new Caso(rpt, pendenza(42L, "Causale versamento corrente (non e' la voce della ricevuta)"));
     }
 
-    private static Rpt rptSanp230ConIndirizzoPagatoreLungo() throws JAXBException {
+    private static Caso rptSanp230ConIndirizzoPagatoreLungo() throws JAXBException {
         RT rt = new RT();
         rt.setVersioneOggetto("6.2");
         CtDominio dominioRt = new CtDominio();
@@ -311,23 +329,15 @@ class RicevutaPdfPayloadMapperTest {
         dati.setCodiceContestoPagamento("CCP900000099");
         rt.setDatiPagamento(dati);
 
-        Dominio d = Dominio.builder()
-                .id(1L)
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
-        Versamento v = Versamento.builder().dominio(d).build();
-
-        return Rpt.builder()
-                .versamento(v)
-                .iuv("IUV900000099")
-                .ccp("CCP900000099")
-                .codDominio("12345678901")
-                .versione("SANP_230")
-                .codEsitoPagamento(0)
-                .importoTotalePagato(10.00)
-                .xmlRt(marshal(RT.class, rt))
-                .build();
+        Rpt rpt = new Rpt();
+        rpt.setIuv("IUV900000099");
+        rpt.setIur("CCP900000099");
+        rpt.setCodDominio("12345678901");
+        rpt.setVersione("SANP_230");
+        rpt.setCodEsitoPagamento(0);
+        rpt.setImportoTotalePagato(10.00);
+        rpt.setXmlRt(marshal(RT.class, rt));
+        return new Caso(rpt, pendenza(1L, null));
     }
 
     // ---------- ctReceipt (SANP_240) ----------
@@ -335,9 +345,9 @@ class RicevutaPdfPayloadMapperTest {
     /** La fixture non porta {@code paymentDateTime}/{@code applicationDate}: "N/D", non un valore dal DB. */
     @Test
     void ctReceiptSenzaDateNellaRtNonRipiegaSulleColonneDbMaMostraNd() throws IOException {
-        Rpt rpt = rptCtReceipt();
+        Caso rpt = rptCtReceipt();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getOperationDate()).isEqualTo("N/D");
         assertThat(receipt.getApplicationDate()).isEqualTo("N/D");
@@ -345,9 +355,9 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void ctReceiptUsaIlDebtorDellaRtNonIlPayerNeIlDebitoreCorrente() throws IOException {
-        Rpt rpt = rptCtReceipt();
+        Caso rpt = rptCtReceipt();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getPayer().getFullName()).isEqualTo("Mario Rossi");
         assertThat(receipt.getPayer().getFiscalCode()).isEqualTo("RSSMRA80A01H501U");
@@ -355,9 +365,9 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void ctReceiptUsaLeVociDellaRtConReceiptIdComeIur() throws IOException {
-        Rpt rpt = rptCtReceipt();
+        Caso rpt = rptCtReceipt();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getItems()).hasSize(1);
         ReceiptItem item = receipt.getItems().get(0);
@@ -367,30 +377,17 @@ class RicevutaPdfPayloadMapperTest {
         assertThat(item.getStatus()).isEqualTo(ReceiptItemStatus.EXECUTED);
     }
 
-    private static Rpt rptCtReceipt() throws IOException {
-        Dominio d = Dominio.builder()
-                .id(1L)
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Prova")
-                .build();
-
-        Versamento v = Versamento.builder()
-                .dominio(d)
-                .causaleVersamento("Causale versamento corrente")
-                .debitoreAnagrafica("Debitore attuale, diverso dal debtor della RT")
-                .build();
-
-        return Rpt.builder()
-                .versamento(v)
-                .iuv("IUV900000003")
-                .ccp("RT900000003")
-                .codDominio("12345678901")
-                .versione("SANP_240")
-                .codEsitoPagamento(0)
-                .importoTotalePagato(10.00)
-                .dataMsgRichiesta(LocalDateTime.of(2026, 9, 1, 0, 0, 0))
-                .xmlRt(risorsa("rt-v2-ok.xml"))
-                .build();
+    private static Caso rptCtReceipt() throws IOException {
+        Rpt rpt = new Rpt();
+        rpt.setIuv("IUV900000003");
+        rpt.setIur("RT900000003");
+        rpt.setCodDominio("12345678901");
+        rpt.setVersione("SANP_240");
+        rpt.setCodEsitoPagamento(0);
+        rpt.setImportoTotalePagato(10.00);
+        rpt.setDataMsgRichiesta(OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
+        rpt.setXmlRt(risorsa("rt-v2-ok.xml"));
+        return new Caso(rpt, pendenza(1L, "Causale versamento corrente"));
     }
 
     // ---------- ctReceiptV2 (SANP 3.2.1 V2) ----------
@@ -398,9 +395,9 @@ class RicevutaPdfPayloadMapperTest {
     @Test
     void ctReceiptV2LeggeDataOperazioneEApplicativaDalPaymentDateTimeEApplicationDateDellaRt()
             throws IOException {
-        Rpt rpt = rptCtReceiptV2();
+        Caso rpt = rptCtReceiptV2();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         // paymentDateTime = 2026-09-01T10:00:00+02:00 -> non mezzanotte, ore/minuti visibili
         assertThat(receipt.getOperationDate()).isEqualTo("01/09/2026 10:00");
@@ -410,9 +407,9 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void ctReceiptV2UsaIlDebtorDellaRtConIndirizzo() throws IOException {
-        Rpt rpt = rptCtReceiptV2();
+        Caso rpt = rptCtReceiptV2();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getPayer().getFullName()).isEqualTo("Mario Rossi");
         assertThat(receipt.getPayer().getAddress()).isEqualTo("Via Roma 1");
@@ -421,9 +418,9 @@ class RicevutaPdfPayloadMapperTest {
 
     @Test
     void ctReceiptV2UsaLeVociDellaRtConReceiptIdComeIur() throws IOException {
-        Rpt rpt = rptCtReceiptV2();
+        Caso rpt = rptCtReceiptV2();
 
-        Receipt receipt = mapper.toReceipt(rpt);
+        Receipt receipt = stampa(rpt);
 
         assertThat(receipt.getItems()).hasSize(1);
         ReceiptItem item = receipt.getItems().get(0);
@@ -433,30 +430,44 @@ class RicevutaPdfPayloadMapperTest {
         assertThat(item.getStatus()).isEqualTo(ReceiptItemStatus.EXECUTED);
     }
 
-    private static Rpt rptCtReceiptV2() throws IOException {
-        Dominio d = Dominio.builder()
-                .id(1L)
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Prova")
-                .build();
+    @Test
+    void ctReceiptV2ConvertePaymentDateTimeInUtcNellOraItaliana() throws IOException {
+        Caso rpt = rptCtReceiptV2();
+        rpt.rpt().setXmlRt(conPaymentDateTime("2026-09-01T08:00:00Z"));
 
-        Versamento v = Versamento.builder()
-                .dominio(d)
-                .causaleVersamento("Causale versamento corrente")
-                .debitoreAnagrafica("Debitore attuale, diverso dal debtor della RT")
-                .build();
+        Receipt receipt = stampa(rpt);
 
-        return Rpt.builder()
-                .versamento(v)
-                .iuv("IUV900000001")
-                .ccp("RT900000001")
-                .codDominio("12345678901")
-                .versione("SANP_321_V2")
-                .codEsitoPagamento(0)
-                .importoTotalePagato(10.00)
-                .dataMsgRichiesta(LocalDateTime.of(2026, 9, 1, 0, 0, 0))
-                .xmlRt(risorsa("rt-v2_2-ok.xml"))
-                .build();
+        assertThat(receipt.getOperationDate()).isEqualTo("01/09/2026 10:00");
+    }
+
+    @Test
+    void ctReceiptV2ConvertePaymentDateTimeInvernaleACavalloDellaMezzanotte() throws IOException {
+        Caso rpt = rptCtReceiptV2();
+        rpt.rpt().setXmlRt(conPaymentDateTime("2026-01-15T23:30:00Z"));
+
+        Receipt receipt = stampa(rpt);
+
+        assertThat(receipt.getOperationDate()).isEqualTo("16/01/2026 00:30");
+    }
+
+    private static byte[] conPaymentDateTime(String valore) throws IOException {
+        String xml = new String(risorsa("rt-v2_2-ok.xml"), StandardCharsets.UTF_8)
+                .replace("<paymentDateTime>2026-09-01T10:00:00.000+02:00</paymentDateTime>",
+                        "<paymentDateTime>" + valore + "</paymentDateTime>");
+        return xml.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static Caso rptCtReceiptV2() throws IOException {
+        Rpt rpt = new Rpt();
+        rpt.setIuv("IUV900000001");
+        rpt.setIur("RT900000001");
+        rpt.setCodDominio("12345678901");
+        rpt.setVersione("SANP_321_V2");
+        rpt.setCodEsitoPagamento(0);
+        rpt.setImportoTotalePagato(10.00);
+        rpt.setDataMsgRichiesta(OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
+        rpt.setXmlRt(risorsa("rt-v2_2-ok.xml"));
+        return new Caso(rpt, pendenza(1L, "Causale versamento corrente"));
     }
 
     // ---------- helpers ----------

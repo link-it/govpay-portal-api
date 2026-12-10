@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.util.StringUtils;
 
-import it.govpay.portal.repository.VersamentoRepository;
+import it.govpay.portal.lettura.LetturaPendenze;
 import it.govpay.common.configurazione.model.Hardening;
 import it.govpay.portal.service.ConfigurazioneService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,18 +31,18 @@ public class AvvisiRequestMatcher extends HardeningRequestMatcher {
     // Usa find() invece di matches() per evitare ReDoS con .*
     private static final Pattern AVVISI_PATH_PATTERN = Pattern.compile("/pendenze/([^/]+)/([^/]+)/avviso");
 
-    private final VersamentoRepository versamentoRepository;
+    private final LetturaPendenze letturaPendenze;
 
     public AvvisiRequestMatcher(String pattern, ConfigurazioneService configurazioneService,
-            VersamentoRepository versamentoRepository) {
+            LetturaPendenze letturaPendenze) {
         super(pattern, configurazioneService);
-        this.versamentoRepository = versamentoRepository;
+        this.letturaPendenze = letturaPendenze;
     }
 
     public AvvisiRequestMatcher(String pattern, HttpMethod method, ConfigurazioneService configurazioneService,
-            VersamentoRepository versamentoRepository) {
+            LetturaPendenze letturaPendenze) {
         super(pattern, method, configurazioneService);
-        this.versamentoRepository = versamentoRepository;
+        this.letturaPendenze = letturaPendenze;
     }
 
     @Override
@@ -121,12 +121,10 @@ public class AvvisiRequestMatcher extends HardeningRequestMatcher {
             boolean exists;
             if (numeroAvvisoOrIuv.length() == 18) {
                 // È un numero avviso
-                exists = versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
-                        idDominio, numeroAvvisoOrIuv, uuid).isPresent();
+                exists = letturaPendenze.esistePerNumeroAvvisoESessione(idDominio, numeroAvvisoOrIuv, uuid);
             } else {
                 // È uno IUV
-                exists = versamentoRepository.findByDominioCodDominioAndIuvVersamentoAndIdSessione(
-                        idDominio, numeroAvvisoOrIuv, uuid).isPresent();
+                exists = letturaPendenze.esistePerIuvESessione(idDominio, numeroAvvisoOrIuv, uuid);
             }
 
             if (exists) {

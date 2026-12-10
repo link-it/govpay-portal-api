@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 import it.govpay.portal.gde.Costanti;
 import it.govpay.portal.gde.service.GdeEventContext;
 import it.govpay.portal.gde.service.GdeService;
-import it.govpay.portal.repository.VersamentoRepository;
+import it.govpay.portal.lettura.LetturaPendenze;
 import it.govpay.portal.security.hardening.matcher.AvvisiRequestMatcher;
 import it.govpay.portal.security.hardening.matcher.HardeningRequestMatcher;
 import it.govpay.portal.service.ConfigurazioneService;
@@ -53,16 +53,16 @@ public class SecurityConfig {
 
     private final SecurityProperties securityProperties;
     private final ConfigurazioneService configurazioneService;
-    private final VersamentoRepository versamentoRepository;
+    private final LetturaPendenze letturaPendenze;
     private final GdeService gdeService;
 
     public SecurityConfig(SecurityProperties securityProperties,
             ConfigurazioneService configurazioneService,
-            VersamentoRepository versamentoRepository,
+            LetturaPendenze letturaPendenze,
             GdeService gdeService) {
         this.securityProperties = securityProperties;
         this.configurazioneService = configurazioneService;
-        this.versamentoRepository = versamentoRepository;
+        this.letturaPendenze = letturaPendenze;
         this.gdeService = gdeService;
     }
 
@@ -96,7 +96,7 @@ public class SecurityConfig {
     @Bean
     public AvvisiRequestMatcher avvisoRequestMatcher() {
         return new AvvisiRequestMatcher("/pendenze/*/*/avviso", HttpMethod.GET,
-                configurazioneService, versamentoRepository);
+                configurazioneService, letturaPendenze);
     }
 
     /**

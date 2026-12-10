@@ -10,12 +10,11 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.exception.BadGatewayException;
 import it.govpay.portal.mapper.StampeMapper;
 import it.govpay.portal.model.LinguaSecondaria;
-import it.govpay.portal.repository.RptRepository;
-import it.govpay.portal.repository.VersamentoRepository;
+import it.govpay.portal.lettura.LetturaPendenze;
+import it.govpay.portal.repository.RicevutaPortaleRepository;
 import it.govpay.portal.ricevuta.RicevutaPdfPayloadMapper;
 import it.govpay.stampe.client.api.PaymentNoticeApi;
 import it.govpay.stampe.client.api.ReceiptApi;
@@ -28,23 +27,23 @@ public class StampeService {
 
     private static final Logger log = LoggerFactory.getLogger(StampeService.class);
 
-    private final VersamentoRepository versamentoRepository;
-    private final RptRepository rptRepository;
+    private final LetturaPendenze letturaPendenze;
+    private final RicevutaPortaleRepository ricevutaRepository;
     private final PaymentNoticeApi paymentNoticeApi;
     private final ReceiptApi receiptApi;
     private final StampeMapper stampeMapper;
     private final RicevutaPdfPayloadMapper ricevutaPdfPayloadMapper;
     private final ExternalCallMetricsRecorder externalCallMetricsRecorder;
 
-    public StampeService(VersamentoRepository versamentoRepository,
-            RptRepository rptRepository,
+    public StampeService(LetturaPendenze letturaPendenze,
+            RicevutaPortaleRepository ricevutaRepository,
             PaymentNoticeApi paymentNoticeApi,
             ReceiptApi receiptApi,
             StampeMapper stampeMapper,
             RicevutaPdfPayloadMapper ricevutaPdfPayloadMapper,
             ExternalCallMetricsRecorder externalCallMetricsRecorder) {
-        this.versamentoRepository = versamentoRepository;
-        this.rptRepository = rptRepository;
+        this.letturaPendenze = letturaPendenze;
+        this.ricevutaRepository = ricevutaRepository;
         this.paymentNoticeApi = paymentNoticeApi;
         this.receiptApi = receiptApi;
         this.stampeMapper = stampeMapper;
@@ -64,9 +63,7 @@ public class StampeService {
             LinguaSecondaria linguaSecondaria) {
         log.debug("Generazione PDF avviso per dominio {} e numero avviso {}", idDominio, numeroAvviso);
 
-        // l'avviso non ancora pubblicato non esiste per il portale (Issue #40)
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
-                .filter(Versamento::isPubblicato)
+        return letturaPendenze.perNumeroAvviso(idDominio, numeroAvviso)
                 .map(versamento -> {
                     try {
                         PaymentNotice paymentNotice = stampeMapper.toPaymentNotice(versamento, linguaSecondaria);
@@ -102,12 +99,11 @@ public class StampeService {
     public Optional<byte[]> generateRicevutaPdf(String idDominio, String numeroAvviso) {
         log.debug("Generazione PDF ricevuta per dominio {} e numero avviso {}", idDominio, numeroAvviso);
 
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
-                .filter(Versamento::isPubblicato)
-                .flatMap(versamento -> rptRepository
-                        .findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(versamento.getId()))
-                .map(rpt -> {
-                    Receipt receipt = ricevutaPdfPayloadMapper.toReceipt(rpt);
+        return letturaPendenze.perNumeroAvviso(idDominio, numeroAvviso)
+                .flatMap(pendenza -> ricevutaRepository
+                        .findFirstByIdVersamentoAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(pendenza.getId())
+                        .map(rpt -> ricevutaPdfPayloadMapper.toReceipt(rpt, pendenza)))
+                .map(receipt -> {
                     byte[][] holder = new byte[1][];
                     try {
                         externalCallMetricsRecorder.record("stampe", "receipt",

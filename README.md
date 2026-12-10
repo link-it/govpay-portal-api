@@ -30,13 +30,23 @@ Operazioni esposte (specifica in [src/main/resources/openapi.yaml](src/main/reso
 | `getLogo` | `GET /domini/{idDominio}/logo` | pubblico | Logo dell'Ente Creditore |
 | `findTipiPendenza` | `GET /domini/{idDominio}/tipiPendenza` | pubblico | Tipi pendenza dell'Ente pagabili dal portale |
 | `getTipoPendenza` | `GET /domini/{idDominio}/tipiPendenza/{idTipoPendenza}` | pubblico | Dettaglio del tipo pendenza, con la definizione del form di pagamento spontaneo |
-| `findPendenze` | `GET /pendenze/{idDominio}` | autenticato | Pendenze dell'utente (debitore = codice fiscale dell'utente) |
-| `getPendenza` | `GET /pendenze/{idDominio}/{numeroAvviso}` | autenticato | Dettaglio di una pendenza |
+| `findPendenze` | `GET /pendenze/{idDominio}` | autenticato | Pendenze dell'utente: quelle delle opzioni di pagamento di cui l'utente (codice fiscale) è debitore |
+| `getPendenza` | `GET /pendenze/{idDominio}/{numeroAvviso}` | autenticato | Dettaglio di una pendenza dell'utente |
 | `addPendenza` | `POST /pendenze/{idDominio}/{idTipoPendenza}` | pubblico, con hardening | Crea una pendenza di pagamento spontaneo a partire dai dati del form |
 | `getAvviso` | `GET /pendenze/{idDominio}/{numeroAvviso}/avviso` | pubblico, con hardening | Avviso di pagamento, in JSON o PDF (`Accept: application/pdf`) |
 | `getRt` | `GET /pendenze/{idDominio}/{numeroAvviso}/ricevuta` | pubblico | Ricevuta di pagamento, in JSON o PDF |
 
 La documentazione OpenAPI generata è servita su `/api-docs` e la Swagger UI su `/swagger-ui.html`.
+
+### Pendenze visibili
+
+Le pendenze sono lette con il modello v3 di GovPay, tramite le entità di [govpay-common-pendenze](https://github.com/link-it/govpay-common-pendenze):
+
+- una pendenza appartiene a un'opzione di pagamento di un debitore della posizione debitoria; elenco e dettaglio mostrano all'utente solo le pendenze delle opzioni di cui è debitore, anche quando la posizione ha più debitori;
+- una pendenza senza opzione di pagamento non è restituita da nessuna operazione (elenco, dettaglio, avviso, ricevuta);
+- una posizione con data di pubblicazione futura non è visibile fino a quel giorno, in Europe/Rome; senza data di pubblicazione è visibile subito;
+- lo stato `ESEGUITA` comprende i pagamenti eseguiti, incassati, eseguiti su altro canale ed eseguiti senza RPT, nel dettaglio, nel filtro dell'elenco e nello stato dell'avviso;
+- le date sono restituite nel fuso Europe/Rome.
 
 ### Autenticazione
 
@@ -61,9 +71,10 @@ I template scritti per GovPay 3.x richiamano classi Java per nome completo con `
 
 | Componente | Quando serve | Obbligatorio | Ruolo |
 |------------|--------------|--------------|-------|
-| Database di GovPay | runtime | sì | Legge `domini` (anche il logo), `uo`, `stazioni`, `iban_accredito`, `tipi_versamento`, `tipi_vers_domini`, `tributi`, `tipi_tributo`, `applicazioni`, `versamenti`, `singoli_versamenti`, `rpt` (ricevute), `connettori` e `configurazione`. Non scrive: le pendenze sono create con l'API Pendenze. Lo schema è creato dagli script di installazione di GovPay |
+| Database di GovPay | runtime | sì | Schema 3.11.0 o successivo. Legge `domini` (anche il logo), `uo`, `stazioni`, `iban_accredito`, `tipi_versamento`, `tipi_vers_domini`, `tributi`, `tipi_tributo`, `applicazioni`, `documenti`, `debitori`, `pd_debitori`, `opzioni_pagamento`, `versamenti`, `singoli_versamenti`, `rpt` (ricevute), `connettori` e `configurazione`. Non scrive: le pendenze sono create con l'API Pendenze. Lo schema è creato dagli script di installazione di GovPay |
 | [govpay-bom](https://github.com/link-it/govpay-bom) | build | sì | Parent Maven: versioni delle dipendenze e dei plugin |
 | [govpay-common](https://github.com/link-it/govpay-common) | build | sì | Libreria comune: connettori, configurazione di GovPay (hardening, giornale degli eventi), client GDE, transaction id, livelli di log da database, metriche |
+| [govpay-common-pendenze](https://github.com/link-it/govpay-common-pendenze) | build | sì | Entità JPA del modello v3 delle pendenze (posizioni debitorie, debitori, opzioni di pagamento, pendenze, ricevute) e classi JAXB dei tracciati pagoPA delle ricevute |
 | API Pendenze di GovPay | runtime | sì, per i pagamenti spontanei | Crea le pendenze (`govpay.pendenze.*`, specifica in [govpay-api-pendenze-v2.yaml](src/main/resources/govpay-api-pendenze-v2.yaml)). Le credenziali sono quelle di un'applicazione GovPay autorizzata sugli Enti e sui tipi pendenza del portale |
 | [govpay-stampe-api](https://github.com/link-it/govpay-stampe-api) | runtime | sì, per i PDF | Produce i PDF di avvisi e ricevute (`govpay.stampe.base-url`, specifica in [govpay-stampe.yaml](src/main/resources/govpay-stampe.yaml)) |
 | [govpay-gde-api](https://github.com/link-it/govpay-gde-api) | runtime | no | Riceve gli eventi delle operazioni del portale (`POST /eventi`), se il connettore `govpay_gde_api` è abilitato in GovPay. Un GDE non raggiungibile non blocca il servizio |

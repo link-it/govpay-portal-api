@@ -1,68 +1,98 @@
 package it.govpay.portal.mapper;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import it.govpay.pendenze.entity.Debitore;
+import it.govpay.pendenze.model.TipoSoggetto;
 import it.govpay.portal.entity.Applicazione;
 import it.govpay.portal.entity.Dominio;
-import it.govpay.portal.entity.SingoloVersamento;
-import it.govpay.portal.entity.StatoVersamento;
 import it.govpay.portal.entity.Stazione;
 import it.govpay.portal.entity.TipoVersamento;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.model.Avviso;
 import it.govpay.portal.model.Pendenza;
 import it.govpay.portal.model.Ricevuta;
 import it.govpay.portal.model.StatoAvviso;
 import it.govpay.portal.model.StatoPendenza;
-import it.govpay.portal.model.TipoSoggetto;
+import it.govpay.portal.repository.ApplicazioneRepository;
+import it.govpay.portal.repository.DominioRepository;
+import it.govpay.portal.repository.TipoVersamentoRepository;
+import it.govpay.portal.support.PendenzeV3;
 
 class PendenzeMapperTest {
 
+    /** 15/06/2026 12:00 in Europe/Rome. */
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"),
+            ZoneId.of("Europe/Rome"));
+
+    private DominioRepository dominioRepository;
+    private ApplicazioneRepository applicazioneRepository;
+    private TipoVersamentoRepository tipoVersamentoRepository;
     private PendenzeMapper mapper;
 
     @BeforeEach
     void setUp() {
-        mapper = new PendenzeMapper();
+        dominioRepository = mock(DominioRepository.class);
+        applicazioneRepository = mock(ApplicazioneRepository.class);
+        tipoVersamentoRepository = mock(TipoVersamentoRepository.class);
+        when(dominioRepository.findById(PendenzeV3.ID_DOMINIO)).thenReturn(Optional.of(dominio()));
+        when(applicazioneRepository.findById(PendenzeV3.ID_APPLICAZIONE)).thenReturn(Optional.of(
+                Applicazione.builder().codApplicazione("APP001").build()));
+        when(tipoVersamentoRepository.findById(PendenzeV3.ID_TIPO_VERSAMENTO)).thenReturn(Optional.of(
+                TipoVersamento.builder().codTipoVersamento("TARI").build()));
+        mapper = new PendenzeMapper(dominioRepository, applicazioneRepository, tipoVersamentoRepository, CLOCK);
     }
 
     @Nested
-    @DisplayName("toPendenza Tests")
+    @DisplayName("toPendenza")
     class ToPendenzaTests {
 
         @Test
-        @DisplayName("Null versamento dovrebbe restituire null")
-        void nullVersamentoShouldReturnNull() {
+        @DisplayName("Pendenza nulla: null")
+        void nullPendenzaShouldReturnNull() {
             assertNull(mapper.toPendenza(null));
         }
 
         @Test
-        @DisplayName("Versamento completo dovrebbe essere mappato correttamente")
-        void completeVersamentoShouldBeMappedCorrectly() {
-            Versamento versamento = createCompleteVersamento();
+        @DisplayName("Pendenza completa: anagrafiche risolte dagli identificativi, date in Europe/Rome")
+        void completePendenzaShouldBeMappedCorrectly() {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setDataValidita(OffsetDateTime.of(2024, 12, 31, 0, 0, 0, 0, ZoneOffset.ofHours(1)));
+            // 29/06 alle 23:30 UTC: in Europe/Rome e' gia' il 30/06
+            entity.setDataScadenzaAvviso(OffsetDateTime.of(2024, 6, 29, 23, 30, 0, 0, ZoneOffset.UTC));
+            entity.setCodAnnoTributario("2024");
 
-            Pendenza pendenza = mapper.toPendenza(versamento);
+            Pendenza pendenza = mapper.toPendenza(entity);
 
-            assertNotNull(pendenza);
             assertEquals("APP001", pendenza.getIdA2A());
             assertEquals("COD_VERS_001", pendenza.getIdPendenza());
             assertEquals("TARI", pendenza.getIdTipoPendenza());
             assertEquals("12345678901", pendenza.getDominio().getIdDominio());
             assertEquals("Comune di Test", pendenza.getDominio().getRagioneSociale());
             assertEquals(StatoPendenza.NON_ESEGUITA, pendenza.getStato());
-            assertEquals("RF23000000000000001", pendenza.getIuv());
+            assertEquals("01000000000000001", pendenza.getIuv());
             assertEquals("TARI 2024", pendenza.getCausale());
-            assertEquals(150.50, pendenza.getImporto());
+            assertEquals(100.00, pendenza.getImporto());
             assertEquals("301000000000000001", pendenza.getNumeroAvviso());
             assertEquals(LocalDate.of(2024, 1, 15), pendenza.getDataCaricamento());
             assertEquals(LocalDate.of(2024, 12, 31), pendenza.getDataValidita());
@@ -71,647 +101,289 @@ class PendenzeMapperTest {
         }
 
         @Test
-        @DisplayName("Versamento senza applicazione dovrebbe avere idA2A null")
-        void versamentoWithoutApplicazioneShouldHaveNullIdA2A() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setApplicazione(null);
+        @DisplayName("Anagrafiche non censite: idA2A, tipo pendenza e dominio assenti")
+        void missingAnagraficheShouldBeNull() {
+            when(dominioRepository.findById(anyLong())).thenReturn(Optional.empty());
+            when(applicazioneRepository.findById(anyLong())).thenReturn(Optional.empty());
+            when(tipoVersamentoRepository.findById(anyLong())).thenReturn(Optional.empty());
 
-            Pendenza pendenza = mapper.toPendenza(versamento);
+            Pendenza pendenza = mapper.toPendenza(PendenzeV3.pendenza());
 
             assertNull(pendenza.getIdA2A());
-        }
-
-        @Test
-        @DisplayName("Versamento senza tipo versamento dovrebbe avere idTipoPendenza null")
-        void versamentoWithoutTipoVersamentoShouldHaveNullIdTipoPendenza() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setTipoVersamento(null);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
             assertNull(pendenza.getIdTipoPendenza());
-        }
-
-        @Test
-        @DisplayName("Versamento senza dominio dovrebbe avere dominio null")
-        void versamentoWithoutDominioShouldHaveNullDominio() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setDominio(null);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
             assertNull(pendenza.getDominio());
         }
 
         @Test
-        @DisplayName("Anno tributario non numerico dovrebbe essere ignorato")
+        @DisplayName("Anno tributario non numerico: ignorato")
         void nonNumericAnnoTributarioShouldBeIgnored() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setCodAnnoTributario("INVALID");
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setCodAnnoTributario("INVALID");
 
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertNull(pendenza.getAnnoRiferimento());
+            assertNull(mapper.toPendenza(entity).getAnnoRiferimento());
         }
 
         @Test
-        @DisplayName("Soggetto pagatore F dovrebbe essere mappato come persona fisica")
-        void soggettoPagatoreFShouldBeMappedAsPersonaFisica() {
-            Versamento versamento = createVersamentoWithDebitore("F");
+        @DisplayName("Soggetto pagatore: il debitore dell'opzione di pagamento, con indirizzo e recapiti")
+        void soggettoPagatoreShouldBeDebitoreOfOpzione() {
+            Pendenza pendenza = mapper.toPendenza(PendenzeV3.pendenza());
 
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(TipoSoggetto.F, pendenza.getSoggettoPagatore().getTipo());
-            assertEquals("RSSMRA80A01H501U", pendenza.getSoggettoPagatore().getIdentificativo());
+            assertEquals(it.govpay.portal.model.TipoSoggetto.F, pendenza.getSoggettoPagatore().getTipo());
+            assertEquals(PendenzeV3.CF_DEBITORE, pendenza.getSoggettoPagatore().getIdentificativo());
             assertEquals("Mario Rossi", pendenza.getSoggettoPagatore().getAnagrafica());
+            assertEquals("Via Roma", pendenza.getSoggettoPagatore().getIndirizzo());
+            assertEquals("1", pendenza.getSoggettoPagatore().getCivico());
+            assertEquals("00100", pendenza.getSoggettoPagatore().getCap());
+            assertEquals("Roma", pendenza.getSoggettoPagatore().getLocalita());
+            assertEquals("RM", pendenza.getSoggettoPagatore().getProvincia());
+            assertEquals("IT", pendenza.getSoggettoPagatore().getNazione());
+            assertEquals("mario.rossi@example.com", pendenza.getSoggettoPagatore().getEmail());
+            assertEquals("3331234567", pendenza.getSoggettoPagatore().getCellulare());
         }
 
         @Test
-        @DisplayName("Soggetto pagatore G dovrebbe essere mappato come persona giuridica")
+        @DisplayName("Soggetto pagatore persona giuridica")
         void soggettoPagatoreGShouldBeMappedAsPersonaGiuridica() {
-            Versamento versamento = createVersamentoWithDebitore("G");
+            Debitore debitore = PendenzeV3.debitore("01234567890");
+            debitore.setTipo(TipoSoggetto.G);
 
-            Pendenza pendenza = mapper.toPendenza(versamento);
+            Pendenza pendenza = mapper.toPendenza(PendenzeV3.pendenza(debitore, null));
 
-            assertEquals(TipoSoggetto.G, pendenza.getSoggettoPagatore().getTipo());
+            assertEquals(it.govpay.portal.model.TipoSoggetto.G, pendenza.getSoggettoPagatore().getTipo());
         }
 
         @Test
-        @DisplayName("Voci pendenza dovrebbero essere mappate")
-        void vociPendenzaShouldBeMapped() {
-            Versamento versamento = createVersamentoWithSingoliVersamenti();
+        @DisplayName("Voci della pendenza, con il dominio della voce")
+        void vociShouldBeMapped() {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            it.govpay.pendenze.entity.VocePendenza v1 = PendenzeV3.voce("V1", 60.00, "Quota fissa", 1);
+            v1.setIdDominio(PendenzeV3.ID_DOMINIO);
+            entity.addVocePendenza(v1);
+            entity.addVocePendenza(PendenzeV3.voce("V2", 40.00, "Quota variabile", 2));
 
-            Pendenza pendenza = mapper.toPendenza(versamento);
+            List<it.govpay.portal.model.VocePendenza> voci = mapper.toPendenza(entity).getVoci();
 
-            assertNotNull(pendenza.getVoci());
-            assertEquals(2, pendenza.getVoci().size());
-            assertEquals("SV001", pendenza.getVoci().get(0).getIdVocePendenza());
-            assertEquals(100.0, pendenza.getVoci().get(0).getImporto());
-            assertEquals("SV002", pendenza.getVoci().get(1).getIdVocePendenza());
-            assertEquals(50.50, pendenza.getVoci().get(1).getImporto());
+            assertEquals(2, voci.size());
+            assertEquals("V1", voci.get(0).getIdVocePendenza());
+            assertEquals(60.00, voci.get(0).getImporto());
+            assertEquals("Quota fissa", voci.get(0).getDescrizione());
+            assertEquals(1, voci.get(0).getIndice());
+            assertEquals("12345678901", voci.get(0).getDominio().getIdDominio());
+            assertNull(voci.get(1).getDominio());
+        }
+
+        @ParameterizedTest(name = "{0} -> {1}")
+        @CsvSource({
+                "ESEGUITO, ESEGUITA",
+                "INCASSATO, ESEGUITA",
+                "ESEGUITO_ALTRO_CANALE, ESEGUITA",
+                "ESEGUITO_SENZA_RPT, ESEGUITA",
+                "NON_ESEGUITO, NON_ESEGUITA",
+                "PARZIALMENTE_ESEGUITO, ESEGUITA_PARZIALE",
+                "ANNULLATO, ANNULLATA",
+                "ANOMALO, ANOMALA" })
+        @DisplayName("Stato della pendenza")
+        void statoShouldBeMapped(it.govpay.pendenze.model.StatoPendenza salvato, StatoPendenza atteso) {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setStato(salvato);
+
+            assertEquals(atteso, mapper.toPendenza(entity).getStato());
         }
     }
 
     @Nested
-    @DisplayName("Stato Versamento Mapping Tests")
-    class StatoVersamentoMappingTests {
-
-        @Test
-        @DisplayName("ESEGUITO dovrebbe essere mappato a ESEGUITA")
-        void eseguitoShouldBeMappedToEseguita() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.ESEGUITA, pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("NON_ESEGUITO dovrebbe essere mappato a NON_ESEGUITA")
-        void nonEseguitoShouldBeMappedToNonEseguita() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.NON_ESEGUITO);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.NON_ESEGUITA, pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("PARZIALMENTE_ESEGUITO dovrebbe essere mappato a ESEGUITA_PARZIALE")
-        void parzialmenteEseguitoShouldBeMappedToEseguitaParziale() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.PARZIALMENTE_ESEGUITO);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.ESEGUITA_PARZIALE, pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("ANNULLATO dovrebbe essere mappato a ANNULLATA")
-        void annullatoShouldBeMappedToAnnullata() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ANNULLATO);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.ANNULLATA, pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("INCASSATO dovrebbe essere mappato a ESEGUITA")
-        void incassatoShouldBeMappedToEseguita() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.INCASSATO);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.ESEGUITA, pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("ANOMALO dovrebbe essere mappato a ANOMALA")
-        void anomaloShouldBeMappedToAnomala() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ANOMALO);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.ANOMALA, pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("Stato null dovrebbe restituire null")
-        void nullStatoShouldReturnNull() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(null);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertNull(pendenza.getStato());
-        }
-
-        @Test
-        @DisplayName("ESEGUITO_ALTRO_CANALE dovrebbe essere mappato a NON_ESEGUITA (default)")
-        void eseguitoAltroAnaleShouldBeMappedToDefault() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO_ALTRO_CANALE);
-
-            Pendenza pendenza = mapper.toPendenza(versamento);
-
-            assertEquals(StatoPendenza.NON_ESEGUITA, pendenza.getStato());
-        }
-    }
-
-    @Nested
-    @DisplayName("toAvviso Tests")
+    @DisplayName("toAvviso")
     class ToAvvisoTests {
 
         @Test
-        @DisplayName("Null versamento dovrebbe restituire null")
-        void nullVersamentoShouldReturnNull() {
-            assertNull(mapper.toAvviso(null, null));
+        @DisplayName("Pendenza nulla: null")
+        void nullPendenzaShouldReturnNull() {
+            assertNull(mapper.toAvviso(null));
         }
 
         @Test
-        @DisplayName("Avviso completo dovrebbe essere mappato correttamente")
+        @DisplayName("Avviso completo, con barcode e QR code del dominio")
         void completeAvvisoShouldBeMappedCorrectly() {
-            Versamento versamento = createCompleteVersamento();
-            Dominio dominio = createDominioWithStazione();
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setTassonomiaAvviso("Imposte e tasse");
+            entity.setDataScadenzaAvviso(OffsetDateTime.of(2026, 12, 31, 0, 0, 0, 0, ZoneOffset.ofHours(1)));
 
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
+            Avviso avviso = mapper.toAvviso(entity);
 
-            assertNotNull(avviso);
             assertEquals("TARI 2024", avviso.getDescrizione());
-            assertEquals(LocalDate.of(2024, 6, 30), avviso.getDataScadenza());
             assertEquals("12345678901", avviso.getIdDominio());
-            assertEquals(150.50, avviso.getImporto());
+            assertEquals(100.00, avviso.getImporto());
             assertEquals("301000000000000001", avviso.getNumeroAvviso());
+            assertEquals(LocalDate.of(2026, 12, 31), avviso.getDataScadenza());
+            assertEquals("Imposte e tasse", avviso.getTassonomiaAvviso().getValue());
             assertNotNull(avviso.getBarcode());
             assertNotNull(avviso.getQrcode());
+            assertEquals(StatoAvviso.NON_ESEGUITA, avviso.getStato());
         }
 
         @Test
-        @DisplayName("Versamento senza dominio dovrebbe avere idDominio null")
-        void versamentoWithoutDominioShouldHaveNullIdDominio() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setDominio(null);
-            Dominio dominio = createDominioWithStazione();
+        @DisplayName("Tassonomia avviso non valida: ignorata")
+        void invalidTassonomiaShouldBeIgnored() {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setTassonomiaAvviso("NON_VALIDA");
 
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
+            assertNull(mapper.toAvviso(entity).getTassonomiaAvviso());
+        }
 
-            assertNull(avviso.getIdDominio());
+        @ParameterizedTest(name = "{0} -> {1}")
+        @CsvSource({
+                "ESEGUITO, DUPLICATA",
+                "INCASSATO, DUPLICATA",
+                "ESEGUITO_ALTRO_CANALE, DUPLICATA",
+                "ESEGUITO_SENZA_RPT, DUPLICATA",
+                "PARZIALMENTE_ESEGUITO, DUPLICATA",
+                "ANNULLATO, ANNULLATA",
+                "ANOMALO, SCONOSCIUTA",
+                "NON_ESEGUITO, NON_ESEGUITA" })
+        @DisplayName("Stato dell'avviso")
+        void statoShouldBeMapped(it.govpay.pendenze.model.StatoPendenza salvato, StatoAvviso atteso) {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setStato(salvato);
+
+            assertEquals(atteso, mapper.toAvviso(entity).getStato());
         }
 
         @Test
-        @DisplayName("Tassonomia avviso valida dovrebbe essere mappata")
-        void validTassonomiaAvvisoShouldBeMapped() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setTassonomiaAvviso("Ticket e prestazioni sanitarie");
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertNotNull(avviso.getTassonomiaAvviso());
-        }
-
-        @Test
-        @DisplayName("Tassonomia avviso non valida dovrebbe essere ignorata")
-        void invalidTassonomiaAvvisoShouldBeIgnored() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setTassonomiaAvviso("INVALID_VALUE");
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertNull(avviso.getTassonomiaAvviso());
-        }
-    }
-
-    @Nested
-    @DisplayName("Stato Avviso Mapping Tests")
-    class StatoAvvisoMappingTests {
-
-        @Test
-        @DisplayName("ANNULLATO dovrebbe essere mappato a ANNULLATA")
-        void annullatoShouldBeMappedToAnnullata() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ANNULLATO);
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.ANNULLATA, avviso.getStato());
-        }
-
-        @Test
-        @DisplayName("ESEGUITO dovrebbe essere mappato a DUPLICATA")
-        void eseguitoShouldBeMappedToDuplicata() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO);
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.DUPLICATA, avviso.getStato());
-        }
-
-        @Test
-        @DisplayName("ESEGUITO_ALTRO_CANALE dovrebbe essere mappato a DUPLICATA")
-        void eseguitoAltroAnaleShouldBeMappedToDuplicata() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO_ALTRO_CANALE);
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.DUPLICATA, avviso.getStato());
-        }
-
-        @Test
-        @DisplayName("PARZIALMENTE_ESEGUITO dovrebbe essere mappato a DUPLICATA")
-        void parzialmenteEseguitoShouldBeMappedToDuplicata() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.PARZIALMENTE_ESEGUITO);
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.DUPLICATA, avviso.getStato());
-        }
-
-        @Test
-        @DisplayName("NON_ESEGUITO con data scadenza passata dovrebbe essere SCADUTA")
+        @DisplayName("Non eseguita con scadenza passata: SCADUTA")
         void nonEseguitoWithPastScadenzaShouldBeScaduta() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.NON_ESEGUITO);
-            versamento.setDataScadenza(LocalDateTime.now().minusDays(1));
-            Dominio dominio = createDominioWithStazione();
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setDataScadenzaAvviso(OffsetDateTime.of(2026, 6, 14, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
 
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.SCADUTA, avviso.getStato());
+            assertEquals(StatoAvviso.SCADUTA, mapper.toAvviso(entity).getStato());
         }
 
         @Test
-        @DisplayName("NON_ESEGUITO con data scadenza futura dovrebbe essere NON_ESEGUITA")
-        void nonEseguitoWithFutureScadenzaShouldBeNonEseguita() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.NON_ESEGUITO);
-            versamento.setDataScadenza(LocalDateTime.now().plusDays(30));
-            Dominio dominio = createDominioWithStazione();
+        @DisplayName("Non eseguita in scadenza oggi: NON_ESEGUITA")
+        void nonEseguitoScadenteOggiShouldBeNonEseguita() {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setDataScadenzaAvviso(OffsetDateTime.of(2026, 6, 15, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
 
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.NON_ESEGUITA, avviso.getStato());
+            assertEquals(StatoAvviso.NON_ESEGUITA, mapper.toAvviso(entity).getStato());
         }
 
         @Test
-        @DisplayName("NON_ESEGUITO senza data scadenza dovrebbe essere NON_ESEGUITA")
-        void nonEseguitoWithoutScadenzaShouldBeNonEseguita() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.NON_ESEGUITO);
-            versamento.setDataScadenza(null);
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.NON_ESEGUITA, avviso.getStato());
-        }
-
-        @Test
-        @DisplayName("Stato null dovrebbe essere SCONOSCIUTA")
+        @DisplayName("Stato nullo: SCONOSCIUTA")
         void nullStatoShouldBeSconosciuta() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(null);
-            Dominio dominio = createDominioWithStazione();
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setStato(null);
 
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.SCONOSCIUTA, avviso.getStato());
-        }
-
-        @Test
-        @DisplayName("INCASSATO dovrebbe essere mappato a SCONOSCIUTA (default)")
-        void incassatoShouldBeMappedToDefault() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.INCASSATO);
-            Dominio dominio = createDominioWithStazione();
-
-            Avviso avviso = mapper.toAvviso(versamento, dominio);
-
-            assertEquals(StatoAvviso.SCONOSCIUTA, avviso.getStato());
+            assertEquals(StatoAvviso.SCONOSCIUTA, mapper.toAvviso(entity).getStato());
         }
     }
 
     @Nested
-    @DisplayName("toRicevuta Tests")
+    @DisplayName("toRicevuta")
     class ToRicevutaTests {
 
         @Test
-        @DisplayName("Null versamento dovrebbe restituire null")
-        void nullVersamentoShouldReturnNull() {
+        @DisplayName("Pendenza nulla: null")
+        void nullPendenzaShouldReturnNull() {
             assertNull(mapper.toRicevuta(null));
         }
 
         @Test
-        @DisplayName("Ricevuta completa dovrebbe essere mappata correttamente")
+        @DisplayName("Ricevuta completa: data operazione con il fuso Europe/Rome")
         void completeRicevutaShouldBeMappedCorrectly() {
-            Versamento versamento = createCompleteVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO);
-            versamento.setDataPagamento(LocalDateTime.of(2024, 3, 15, 10, 30));
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setStato(it.govpay.pendenze.model.StatoPendenza.ESEGUITO);
+            entity.setDataPagamento(OffsetDateTime.of(2024, 3, 15, 9, 30, 0, 0, ZoneOffset.UTC));
+            entity.setIdSessione("SESSIONE-1");
 
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
+            Ricevuta ricevuta = mapper.toRicevuta(entity);
 
-            assertNotNull(ricevuta);
             assertEquals("TARI 2024", ricevuta.getOggettoDelPagamento());
             assertEquals("12345678901", ricevuta.getDominio().getIdDominio());
-            assertEquals("Comune di Test", ricevuta.getDominio().getRagioneSociale());
-            assertEquals(150.50, ricevuta.getImportoTotale());
+            assertEquals(PendenzeV3.CF_DEBITORE, ricevuta.getSoggetto().getIdentificativo());
+            assertEquals(100.00, ricevuta.getImportoTotale());
+            assertEquals(OffsetDateTime.of(2024, 3, 15, 10, 30, 0, 0, ZoneOffset.ofHours(1)),
+                    ricevuta.getDataOperazione());
+            assertEquals(ZoneOffset.ofHours(1), ricevuta.getDataOperazione().getOffset());
             assertEquals(LocalDate.of(2024, 3, 15), ricevuta.getDataApplicativa());
             assertEquals("ESEGUITO", ricevuta.getStato());
-            assertEquals("RF23000000000000001", ricevuta.getIuv());
+            assertEquals("01000000000000001", ricevuta.getIuv());
+            assertEquals("SESSIONE-1", ricevuta.getIdRicevuta());
         }
 
         @Test
-        @DisplayName("Versamento senza dominio dovrebbe avere dominio null")
-        void versamentoWithoutDominioShouldHaveNullDominio() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setDominio(null);
+        @DisplayName("Data di pagamento estiva a cavallo della mezzanotte: fuso +02:00 e giorno italiano")
+        void dataOperazioneEstivaShouldHaveOffsetPlusTwo() {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setDataPagamento(OffsetDateTime.of(2024, 7, 15, 22, 30, 0, 0, ZoneOffset.UTC));
 
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
+            Ricevuta ricevuta = mapper.toRicevuta(entity);
 
-            assertNull(ricevuta.getDominio());
+            assertEquals(OffsetDateTime.of(2024, 7, 16, 0, 30, 0, 0, ZoneOffset.ofHours(2)),
+                    ricevuta.getDataOperazione());
+            assertEquals(ZoneOffset.ofHours(2), ricevuta.getDataOperazione().getOffset());
+            assertEquals(LocalDate.of(2024, 7, 16), ricevuta.getDataApplicativa());
         }
 
         @Test
-        @DisplayName("Versamento con singoli versamenti dovrebbe avere voci")
-        void versamentoWithSingoliVersamentiShouldHaveVoci() {
-            Versamento versamento = createVersamentoWithSingoliVersamenti();
+        @DisplayName("Voci della pendenza, descrizione di default se assente")
+        void vociShouldBeMapped() {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.addVocePendenza(PendenzeV3.voce("V1", 60.00, "Quota fissa", 1));
+            entity.addVocePendenza(PendenzeV3.voce("V2", 40.00, null, 2));
 
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
+            Ricevuta ricevuta = mapper.toRicevuta(entity);
 
-            assertNotNull(ricevuta.getElencoVoci());
             assertEquals(2, ricevuta.getElencoVoci().size());
-            assertEquals("Descrizione 1", ricevuta.getElencoVoci().get(0).getDescrizione());
-            assertEquals(100.0, ricevuta.getElencoVoci().get(0).getImporto());
-        }
-
-        @Test
-        @DisplayName("Versamento senza singoli versamenti dovrebbe avere voce di default")
-        void versamentoWithoutSingoliVersamentiShouldHaveDefaultVoce() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setSingoliVersamenti(Collections.emptyList());
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertNotNull(ricevuta.getElencoVoci());
-            assertEquals(1, ricevuta.getElencoVoci().size());
+            assertEquals("Quota fissa", ricevuta.getElencoVoci().get(0).getDescrizione());
             assertEquals("1", ricevuta.getElencoVoci().get(0).getIdRiscossione());
+            assertEquals(60.00, ricevuta.getElencoVoci().get(0).getImporto());
+            assertEquals("Voce di pagamento", ricevuta.getElencoVoci().get(1).getDescrizione());
         }
 
         @Test
-        @DisplayName("Singolo versamento senza descrizione dovrebbe usare default")
-        void singoloVersamentoWithoutDescrizioneShouldUseDefault() {
-            Versamento versamento = createMinimalVersamento();
-            SingoloVersamento sv = SingoloVersamento.builder()
-                    .descrizione(null)
-                    .indiceDati(1)
-                    .importoSingoloVersamento(100.0)
-                    .build();
-            versamento.setSingoliVersamenti(List.of(sv));
+        @DisplayName("Senza voci: una voce con la causale e l'importo della pendenza")
+        void withoutVociShouldHaveDefaultVoce() {
+            Ricevuta ricevuta = mapper.toRicevuta(PendenzeV3.pendenza());
 
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("Voce di pagamento", ricevuta.getElencoVoci().get(0).getDescrizione());
+            assertEquals(1, ricevuta.getElencoVoci().size());
+            assertEquals("TARI 2024", ricevuta.getElencoVoci().get(0).getDescrizione());
+            assertEquals(100.00, ricevuta.getElencoVoci().get(0).getImporto());
         }
-    }
 
-    @Nested
-    @DisplayName("Stato Ricevuta Mapping Tests")
-    class StatoRicevutaMappingTests {
+        @ParameterizedTest(name = "{0} -> {1}")
+        @CsvSource({
+                "ESEGUITO, ESEGUITO",
+                "INCASSATO, ESEGUITO",
+                "ESEGUITO_ALTRO_CANALE, ESEGUITO",
+                "ESEGUITO_SENZA_RPT, ESEGUITO",
+                "PARZIALMENTE_ESEGUITO, PARZIALMENTE_ESEGUITO",
+                "NON_ESEGUITO, NON_ESEGUITO",
+                "ANNULLATO, ANNULLATO",
+                "ANOMALO, ANOMALO" })
+        @DisplayName("Stato della ricevuta")
+        void statoShouldBeMapped(it.govpay.pendenze.model.StatoPendenza salvato, String atteso) {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setStato(salvato);
 
-        @Test
-        @DisplayName("ESEGUITO dovrebbe essere mappato a ESEGUITO")
-        void eseguitoShouldBeMappedToEseguito() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("ESEGUITO", ricevuta.getStato());
+            assertEquals(atteso, mapper.toRicevuta(entity).getStato());
         }
 
         @Test
-        @DisplayName("INCASSATO dovrebbe essere mappato a ESEGUITO")
-        void incassatoShouldBeMappedToEseguito() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.INCASSATO);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("ESEGUITO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("ESEGUITO_ALTRO_CANALE dovrebbe essere mappato a ESEGUITO")
-        void eseguitoAltroAnaleShouldBeMappedToEseguito() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO_ALTRO_CANALE);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("ESEGUITO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("ESEGUITO_SENZA_RPT dovrebbe essere mappato a ESEGUITO")
-        void eseguitoSenzaRptShouldBeMappedToEseguito() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ESEGUITO_SENZA_RPT);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("ESEGUITO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("PARZIALMENTE_ESEGUITO dovrebbe essere mappato a PARZIALMENTE_ESEGUITO")
-        void parzialmenteEseguitoShouldBeMappedToParzialmenteEseguito() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.PARZIALMENTE_ESEGUITO);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("PARZIALMENTE_ESEGUITO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("NON_ESEGUITO dovrebbe essere mappato a NON_ESEGUITO")
-        void nonEseguitoShouldBeMappedToNonEseguito() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.NON_ESEGUITO);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("NON_ESEGUITO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("ANNULLATO dovrebbe essere mappato a ANNULLATO")
-        void annullatoShouldBeMappedToAnnullato() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ANNULLATO);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("ANNULLATO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("ANOMALO dovrebbe essere mappato a ANOMALO")
-        void anomaloShouldBeMappedToAnomalo() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(StatoVersamento.ANOMALO);
-
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("ANOMALO", ricevuta.getStato());
-        }
-
-        @Test
-        @DisplayName("Stato null dovrebbe essere SCONOSCIUTO")
+        @DisplayName("Stato nullo: SCONOSCIUTO")
         void nullStatoShouldBeSconosciuto() {
-            Versamento versamento = createMinimalVersamento();
-            versamento.setStatoVersamento(null);
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setStato(null);
 
-            Ricevuta ricevuta = mapper.toRicevuta(versamento);
-
-            assertEquals("SCONOSCIUTO", ricevuta.getStato());
+            assertEquals("SCONOSCIUTO", mapper.toRicevuta(entity).getStato());
         }
     }
 
-    // Helper methods
-
-    private Versamento createMinimalVersamento() {
-        Dominio dominio = Dominio.builder()
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
-
-        return Versamento.builder()
-                .dominio(dominio)
-                .codVersamentoEnte("COD_VERS_001")
-                .singoliVersamenti(new ArrayList<>())
-                .build();
-    }
-
-    private Versamento createCompleteVersamento() {
-        Dominio dominio = Dominio.builder()
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
-
-        Applicazione applicazione = Applicazione.builder()
-                .codApplicazione("APP001")
-                .build();
-
-        TipoVersamento tipoVersamento = TipoVersamento.builder()
-                .codTipoVersamento("TARI")
-                .build();
-
-        return Versamento.builder()
-                .dominio(dominio)
-                .applicazione(applicazione)
-                .tipoVersamento(tipoVersamento)
-                .codVersamentoEnte("COD_VERS_001")
-                .statoVersamento(StatoVersamento.NON_ESEGUITO)
-                .iuvVersamento("RF23000000000000001")
-                .causaleVersamento("TARI 2024")
-                .importoTotale(150.50)
-                .numeroAvviso("301000000000000001")
-                .dataCreazione(LocalDateTime.of(2024, 1, 15, 10, 0))
-                .dataValidita(LocalDateTime.of(2024, 12, 31, 23, 59))
-                .dataScadenza(LocalDateTime.of(2024, 6, 30, 23, 59))
-                .codAnnoTributario("2024")
-                .debitoreTipo("F")
-                .debitoreIdentificativo("RSSMRA80A01H501U")
-                .debitoreAnagrafica("Mario Rossi")
-                .singoliVersamenti(new ArrayList<>())
-                .build();
-    }
-
-    private Versamento createVersamentoWithDebitore(String tipo) {
-        Versamento versamento = createMinimalVersamento();
-        versamento.setDebitoreTipo(tipo);
-        versamento.setDebitoreIdentificativo("RSSMRA80A01H501U");
-        versamento.setDebitoreAnagrafica("Mario Rossi");
-        versamento.setDebitoreIndirizzo("Via Roma 1");
-        versamento.setDebitoreCivico("1");
-        versamento.setDebitoreCap("00100");
-        versamento.setDebitoreLocalita("Roma");
-        versamento.setDebitoreProvincia("RM");
-        versamento.setDebitoreNazione("IT");
-        versamento.setDebitoreEmail("mario.rossi@email.it");
-        versamento.setDebitoreCellulare("3331234567");
-        return versamento;
-    }
-
-    private Versamento createVersamentoWithSingoliVersamenti() {
-        Dominio dominio = Dominio.builder()
-                .codDominio("12345678901")
-                .ragioneSociale("Comune di Test")
-                .build();
-
-        SingoloVersamento sv1 = SingoloVersamento.builder()
-                .codSingoloVersamentoEnte("SV001")
-                .importoSingoloVersamento(100.0)
-                .descrizione("Descrizione 1")
-                .indiceDati(1)
-                .dominio(dominio)
-                .build();
-
-        SingoloVersamento sv2 = SingoloVersamento.builder()
-                .codSingoloVersamentoEnte("SV002")
-                .importoSingoloVersamento(50.50)
-                .descrizione("Descrizione 2")
-                .indiceDati(2)
-                .dominio(dominio)
-                .build();
-
-        Versamento versamento = createMinimalVersamento();
-        versamento.setSingoliVersamenti(List.of(sv1, sv2));
-        return versamento;
-    }
-
-    private Dominio createDominioWithStazione() {
+    private static Dominio dominio() {
         Stazione stazione = Stazione.builder()
                 .applicationCode(Integer.valueOf(1))
                 .build();
 
         return Dominio.builder()
+                .id(PendenzeV3.ID_DOMINIO)
                 .codDominio("12345678901")
                 .ragioneSociale("Comune di Test")
                 .gln("1234567890123")
