@@ -1,3 +1,14 @@
+2026-12-11  Giuliano Pintori <pintori@link.it>
+
+	* [Avvisi] Correzione dell'avviso bilingue (#59): l'oggetto del pagamento
+	nella seconda lingua e' la causale tradotta della pendenza
+	(proprieta.linguaSecondariaCausale), come nel core e in console-api, e non
+	piu' un titolo fisso per lingua ("Payment notice", "Zahlungsaufforderung",
+	...). Se la pendenza non ha la causale tradotta l'avviso si stampa solo in
+	italiano. Passate a govpay-stampe anche le informative sull'importo
+	(proprieta.informativaImportoAvviso e
+	proprieta.linguaSecondariaInformativaImportoAvviso).
+
 2026-12-10  Giuliano Pintori <pintori@link.it>
 
 	* [Pendenze] #58 Lettura di pendenze, avvisi e ricevute con il modello v3,
