@@ -10,7 +10,6 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.exception.BadGatewayException;
 import it.govpay.portal.mapper.StampeMapper;
 import it.govpay.portal.model.LinguaSecondaria;
@@ -64,9 +63,8 @@ public class StampeService {
             LinguaSecondaria linguaSecondaria) {
         log.debug("Generazione PDF avviso per dominio {} e numero avviso {}", idDominio, numeroAvviso);
 
-        // l'avviso non ancora pubblicato non esiste per il portale (Issue #40)
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
-                .filter(Versamento::isPubblicato)
+        // l'avviso non ancora pubblicato non esiste per il portale (Issue #40, #63)
+        return versamentoRepository.findPubblicataPerNumeroAvviso(idDominio, numeroAvviso, VersamentoRepository.ora())
                 .map(versamento -> {
                     try {
                         PaymentNotice paymentNotice = stampeMapper.toPaymentNotice(versamento, linguaSecondaria);
@@ -102,8 +100,7 @@ public class StampeService {
     public Optional<byte[]> generateRicevutaPdf(String idDominio, String numeroAvviso) {
         log.debug("Generazione PDF ricevuta per dominio {} e numero avviso {}", idDominio, numeroAvviso);
 
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
-                .filter(Versamento::isPubblicato)
+        return versamentoRepository.findPubblicataPerNumeroAvviso(idDominio, numeroAvviso, VersamentoRepository.ora())
                 .flatMap(versamento -> rptRepository
                         .findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(versamento.getId()))
                 .map(rpt -> {

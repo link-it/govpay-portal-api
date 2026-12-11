@@ -238,13 +238,4 @@ public class Versamento {
     @OneToMany(mappedBy = "versamento", cascade = CascadeType.ALL)
     @Builder.Default
     private List<SingoloVersamento> singoliVersamenti = new ArrayList<>();
-
-
-    /**
-     * Indica se la pendenza e' pubblicata: senza data di pubblicazione, oppure con la data raggiunta.
-     * Prima della data l'avviso non esiste per il portale (Issue #40, link-it/govpay#914).
-     */
-    public boolean isPubblicato() {
-        return this.dataPubblicazione == null || !this.dataPubblicazione.isAfter(LocalDateTime.now());
-    }
 }

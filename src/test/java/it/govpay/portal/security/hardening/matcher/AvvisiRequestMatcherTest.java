@@ -3,8 +3,8 @@ package it.govpay.portal.security.hardening.matcher;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
-import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,7 +26,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import it.govpay.common.configurazione.model.GoogleCaptcha;
 import it.govpay.common.configurazione.model.Hardening;
 import it.govpay.portal.config.SpidUserDetails;
-import it.govpay.portal.entity.Versamento;
 import it.govpay.portal.repository.VersamentoRepository;
 import it.govpay.portal.service.ConfigurazioneService;
 
@@ -144,9 +143,9 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
-                    ID_DOMINIO, NUMERO_AVVISO, VALID_UUID))
-                    .thenReturn(Optional.of(new Versamento()));
+            when(versamentoRepository.existsPubblicataPerNumeroAvvisoESessione(
+                    eq(ID_DOMINIO), eq(NUMERO_AVVISO), eq(VALID_UUID), any(LocalDateTime.class)))
+                    .thenReturn(true);
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, NUMERO_AVVISO);
             request.setParameter("UUID", VALID_UUID);
@@ -154,8 +153,8 @@ class AvvisiRequestMatcherTest {
             boolean result = matcher.matches(request);
 
             assertTrue(result);
-            verify(versamentoRepository).findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
-                    ID_DOMINIO, NUMERO_AVVISO, VALID_UUID);
+            verify(versamentoRepository).existsPubblicataPerNumeroAvvisoESessione(
+                    eq(ID_DOMINIO), eq(NUMERO_AVVISO), eq(VALID_UUID), any(LocalDateTime.class));
         }
 
         @Test
@@ -164,9 +163,9 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndIuvVersamentoAndIdSessione(
-                    ID_DOMINIO, IUV, VALID_UUID))
-                    .thenReturn(Optional.of(new Versamento()));
+            when(versamentoRepository.existsPubblicataPerIuvESessione(
+                    eq(ID_DOMINIO), eq(IUV), eq(VALID_UUID), any(LocalDateTime.class)))
+                    .thenReturn(true);
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, IUV);
             request.setParameter("UUID", VALID_UUID);
@@ -174,8 +173,8 @@ class AvvisiRequestMatcherTest {
             boolean result = matcher.matches(request);
 
             assertTrue(result);
-            verify(versamentoRepository).findByDominioCodDominioAndIuvVersamentoAndIdSessione(
-                    ID_DOMINIO, IUV, VALID_UUID);
+            verify(versamentoRepository).existsPubblicataPerIuvESessione(
+                    eq(ID_DOMINIO), eq(IUV), eq(VALID_UUID), any(LocalDateTime.class));
         }
 
         @Test
@@ -184,9 +183,9 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
-                    ID_DOMINIO, NUMERO_AVVISO, "invalid-uuid"))
-                    .thenReturn(Optional.empty());
+            when(versamentoRepository.existsPubblicataPerNumeroAvvisoESessione(
+                    eq(ID_DOMINIO), eq(NUMERO_AVVISO), eq("invalid-uuid"), any(LocalDateTime.class)))
+                    .thenReturn(false);
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, NUMERO_AVVISO);
             request.setParameter("UUID", "invalid-uuid");
@@ -258,8 +257,8 @@ class AvvisiRequestMatcherTest {
             setAnonymousAuthentication();
             Hardening hardening = createEnabledHardening();
             when(configurazioneService.getHardening()).thenReturn(hardening);
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
-                    any(), any(), any()))
+            when(versamentoRepository.existsPubblicataPerNumeroAvvisoESessione(
+                    any(), any(), any(), any(LocalDateTime.class)))
                     .thenThrow(new RuntimeException("DB error"));
 
             MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, NUMERO_AVVISO);

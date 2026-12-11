@@ -37,24 +37,20 @@ public class PendenzeService {
         SpidUserDetails spidUser = getAuthenticatedUser();
         String codiceFiscale = spidUser.getFiscalNumber();
 
+        // le pendenze non ancora pubblicate non esistono per il portale (Issue #40, #63)
+        LocalDateTime ora = VersamentoRepository.ora();
         List<Versamento> versamenti;
         if (stato == null) {
-            versamenti = versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoOrderByDataCreazioneDesc(
-                    idDominio, codiceFiscale);
+            versamenti = versamentoRepository.findPubblicateDelDebitore(idDominio, codiceFiscale, ora);
         } else if (stato == StatoPendenza.SCADUTA) {
             // SCADUTA è uno stato derivato: pendenze non pagate con data scadenza passata
-            versamenti = versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoAndDataScadenzaBeforeOrderByDataCreazioneDesc(
-                    idDominio, codiceFiscale, StatoVersamento.NON_ESEGUITO, LocalDateTime.now());
+            versamenti = versamentoRepository.findScadutePubblicateDelDebitore(idDominio, codiceFiscale, ora);
         } else {
-            StatoVersamento statoVersamento = mapStatoPendenzaToStatoVersamento(stato);
-            versamenti = versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    idDominio, codiceFiscale, statoVersamento);
+            versamenti = versamentoRepository.findPubblicateDelDebitoreNelloStato(idDominio, codiceFiscale,
+                    mapStatoPendenzaToStatoVersamento(stato), ora);
         }
 
-        // le pendenze non ancora pubblicate non esistono per il portale (Issue #40)
-        List<Pendenza> pendenze = versamenti.stream()
-                .filter(Versamento::isPubblicato)
-                .map(pendenzeMapper::toPendenza).toList();
+        List<Pendenza> pendenze = versamenti.stream().map(pendenzeMapper::toPendenza).toList();
 
         ListaPendenze result = new ListaPendenze();
         result.setRisultati(pendenze);
@@ -66,21 +62,18 @@ public class PendenzeService {
         SpidUserDetails spidUser = getAuthenticatedUser();
         String codiceFiscale = spidUser.getFiscalNumber();
 
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
+        return versamentoRepository.findPubblicataPerNumeroAvviso(idDominio, numeroAvviso, VersamentoRepository.ora())
                 .filter(v -> codiceFiscale.equals(v.getDebitoreIdentificativo()))
-                .filter(Versamento::isPubblicato)
                 .map(pendenzeMapper::toPendenza);
     }
 
     public Optional<Avviso> getAvviso(String idDominio, String numeroAvviso) {
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
-                .filter(Versamento::isPubblicato)
+        return versamentoRepository.findPubblicataPerNumeroAvviso(idDominio, numeroAvviso, VersamentoRepository.ora())
                 .map(versamento -> pendenzeMapper.toAvviso(versamento, versamento.getDominio()));
     }
 
     public Optional<Ricevuta> getRicevuta(String idDominio, String numeroAvviso) {
-        return versamentoRepository.findByDominioCodDominioAndNumeroAvviso(idDominio, numeroAvviso)
-                .filter(Versamento::isPubblicato)
+        return versamentoRepository.findPubblicataPerNumeroAvviso(idDominio, numeroAvviso, VersamentoRepository.ora())
                 .map(pendenzeMapper::toRicevuta);
     }
 
