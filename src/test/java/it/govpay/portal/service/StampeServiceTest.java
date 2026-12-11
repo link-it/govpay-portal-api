@@ -102,7 +102,7 @@ class StampeServiceTest {
         void shouldGenerateAvvisoPdfSuccessfully() {
             byte[] pdfContent = "PDF content".getBytes();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(stampeMapper.toPaymentNotice(eq(versamento), any()))
                     .thenReturn(paymentNotice);
@@ -114,7 +114,7 @@ class StampeServiceTest {
             assertTrue(result.isPresent());
             assertArrayEquals(pdfContent, result.get());
 
-            verify(versamentoRepository).findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678");
+            verify(versamentoRepository).findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class));
             verify(stampeMapper).toPaymentNotice(versamento, null);
             verify(paymentNoticeApi).createPaymentNotice(paymentNotice);
         }
@@ -124,7 +124,7 @@ class StampeServiceTest {
         void shouldGenerateAvvisoPdfWithSecondLanguage() {
             byte[] pdfContent = "Bilingual PDF".getBytes();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN))
                     .thenReturn(paymentNotice);
@@ -140,7 +140,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando versamento non trovato")
         void shouldReturnEmptyWhenVersamentoNotFound() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("999999999999999999"), any(LocalDateTime.class)))
                     .thenReturn(Optional.empty());
 
             Optional<byte[]> result = stampeService.generateAvvisoPdf("12345678901", "999999999999999999", null);
@@ -152,7 +152,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando si verifica un errore nella generazione")
         void shouldReturnEmptyWhenGenerationFails() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(stampeMapper.toPaymentNotice(eq(versamento), any()))
                     .thenReturn(paymentNotice);
@@ -175,7 +175,7 @@ class StampeServiceTest {
         void shouldGenerateRicevutaPdfSuccessfullyWithRpt() {
             byte[] pdfContent = "Receipt PDF".getBytes();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(rpt));
@@ -197,7 +197,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty senza chiamare il mapper quando non esiste una RPT")
         void shouldReturnEmptyWithoutCallingMapperWhenNoRpt() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.empty());
@@ -224,7 +224,7 @@ class StampeServiceTest {
                     .dataMsgRicevuta(LocalDateTime.now())
                     .build();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(recentRpt));
@@ -242,7 +242,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando versamento non trovato")
         void shouldReturnEmptyWhenVersamentoNotFound() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("999999999999999999"), any(LocalDateTime.class)))
                     .thenReturn(Optional.empty());
 
             Optional<byte[]> result = stampeService.generateRicevutaPdf("12345678901", "999999999999999999");
@@ -254,7 +254,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe propagare BadGatewayException se la comunicazione con govpay-stampe fallisce, non restituire empty")
         void shouldThrowBadGatewayExceptionWhenStampeCommunicationFails() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(rpt));
@@ -270,7 +270,7 @@ class StampeServiceTest {
         @Test
         @DisplayName("Dovrebbe propagare l'errore di conversione dell'XML storico, non restituire empty")
         void shouldPropagateConversionErrorWithoutReturningEmpty() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(rptRepository.findFirstByVersamentoIdAndXmlRtIsNotNullOrderByDataMsgRicevutaDesc(1L))
                     .thenReturn(Optional.of(rpt));
@@ -285,20 +285,19 @@ class StampeServiceTest {
     }
 
     @Nested
-    @DisplayName("Data di pubblicazione (Issue #40)")
+    @DisplayName("Data di pubblicazione (Issue #40, #63)")
     class DataPubblicazioneTests {
 
         @Test
-        @DisplayName("Il PDF dell'avviso non pubblicato non viene generato")
+        @DisplayName("Avviso non pubblicato: la query non lo trova e il PDF non viene generato")
         void shouldNotGenerateAvvisoPdfForNonPubblicata() {
-            versamento.setDataPubblicazione(LocalDateTime.now().plusDays(1));
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
-                    .thenReturn(Optional.of(versamento));
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
+                    .thenReturn(Optional.empty());
 
-            Optional<byte[]> result = stampeService.generateAvvisoPdf("12345678901", "123456789012345678", null);
-
-            assertTrue(result.isEmpty());
+            assertTrue(stampeService.generateAvvisoPdf("12345678901", "123456789012345678", null).isEmpty());
+            assertTrue(stampeService.generateRicevutaPdf("12345678901", "123456789012345678").isEmpty());
             verify(paymentNoticeApi, never()).createPaymentNotice(any());
+            verifyNoInteractions(rptRepository);
         }
     }
 }

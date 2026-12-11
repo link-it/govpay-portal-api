@@ -1,5 +1,13 @@
 2026-12-11  Giuliano Pintori <pintori@link.it>
 
+	* [Pendenze] Pendenze non pubblicate escluse direttamente dalle query sul
+	database (#63): elenco del debitore (anche per stato e scadute), lettura
+	per numero avviso, avviso e ricevuta (anche PDF) e controllo di sessione
+	(UUID) leggono solo pendenze con data di pubblicazione assente o non
+	successiva all'ora corrente Europe/Rome. Prima le pendenze non pubblicate
+	venivano lette e scartate dopo la query; il controllo di sessione non le
+	considerava.
+
 	* [Avvisi] Correzione dell'avviso bilingue (#59): l'oggetto del pagamento
 	nella seconda lingua e' la causale tradotta della pendenza
 	(proprieta.linguaSecondariaCausale), come nel core e in console-api, e non

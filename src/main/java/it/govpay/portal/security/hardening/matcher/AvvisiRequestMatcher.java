@@ -121,12 +121,12 @@ public class AvvisiRequestMatcher extends HardeningRequestMatcher {
             boolean exists;
             if (numeroAvvisoOrIuv.length() == 18) {
                 // È un numero avviso
-                exists = versamentoRepository.findByDominioCodDominioAndNumeroAvvisoAndIdSessione(
-                        idDominio, numeroAvvisoOrIuv, uuid).isPresent();
+                exists = versamentoRepository.existsPubblicataPerNumeroAvvisoESessione(
+                        idDominio, numeroAvvisoOrIuv, uuid, VersamentoRepository.ora());
             } else {
                 // È uno IUV
-                exists = versamentoRepository.findByDominioCodDominioAndIuvVersamentoAndIdSessione(
-                        idDominio, numeroAvvisoOrIuv, uuid).isPresent();
+                exists = versamentoRepository.existsPubblicataPerIuvESessione(
+                        idDominio, numeroAvvisoOrIuv, uuid, VersamentoRepository.ora());
             }
 
             if (exists) {
