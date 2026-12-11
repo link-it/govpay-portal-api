@@ -36,9 +36,12 @@ public class StampeMapper {
 
     private static final Logger log = LoggerFactory.getLogger(StampeMapper.class);
 
-    /** Proprieta' della pendenza (JSON della colonna versamenti.proprieta) lette per la data dell'avviso. */
+    /** Proprieta' della pendenza (JSON della colonna versamenti.proprieta) lette per l'avviso. */
     static final String PROP_NASCONDI_DATA_SCADENZA_AVVISO = "nascondiDataScadenzaAvviso";
     static final String PROP_DATA_SCADENZA_AVVISO = "dataScandenzaAvviso";
+    static final String PROP_LINGUA_SECONDARIA_CAUSALE = "linguaSecondariaCausale";
+    static final String PROP_INFORMATIVA_IMPORTO_AVVISO = "informativaImportoAvviso";
+    static final String PROP_LINGUA_SECONDARIA_INFORMATIVA_IMPORTO_AVVISO = "linguaSecondariaInformativaImportoAvviso";
 
     /** Il core salva le date delle proprieta' come yyyy-MM-dd'T'HH:mm: per l'avviso conta solo la data. */
     private static final Pattern DATA_ISO = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}");
@@ -60,18 +63,16 @@ public class StampeMapper {
         PaymentNotice notice = new PaymentNotice();
         Dominio dominio = versamento.getDominio();
 
+        JsonNode proprieta = leggiProprieta(versamento);
+
         // Lingua principale
         notice.setLanguage(Languages.IT);
         notice.setTitle(getCausale(versamento));
+        // Passata cosi' com'e': vuota omette l'informativa, assente lascia il testo standard
+        notice.setInformativaImporto(testo(proprieta, PROP_INFORMATIVA_IMPORTO_AVVISO));
 
         // Lingua secondaria (se richiesta)
-        if (linguaSecondaria != null) {
-            NoticeMetadataSecondLanguage secondLang = new NoticeMetadataSecondLanguage();
-            secondLang.setBilinguism(true);
-            secondLang.setLanguage(mapLinguaSecondaria(linguaSecondaria));
-            secondLang.setTitle(getTitleForLanguage(linguaSecondaria));
-            notice.setSecondLanguage(secondLang);
-        }
+        notice.setSecondLanguage(secondaLingua(versamento, proprieta, linguaSecondaria));
 
         // Creditore
         Creditor creditor = new Creditor();
@@ -108,7 +109,7 @@ public class StampeMapper {
         fullAmount.setNoticeNumber(versamento.getNumeroAvviso());
         fullAmount.setQrcode(IuvUtils.buildQrCode002(dominio.getCodDominio(), 0, 0, null,
                 BigDecimal.valueOf(versamento.getImportoTotale()), versamento.getNumeroAvviso()));
-        fullAmount.setDueDate(dataScadenzaAvviso(versamento));
+        fullAmount.setDueDate(dataScadenzaAvviso(versamento, proprieta));
         notice.setFull(fullAmount);
 
         // Logo del creditore: byte dell'immagine, non il testo base64 salvato in colonna
@@ -119,6 +120,41 @@ public class StampeMapper {
         notice.setFirstLogo(logoBytes);
 
         return notice;
+    }
+
+    /**
+     * Seconda lingua dell'avviso bilingue. L'oggetto del pagamento tradotto e' la causale
+     * tradotta della pendenza ({@code proprieta.linguaSecondariaCausale}), come nel core
+     * (AvvisoPagamentoV2Utils) e in console-api. Se la pendenza non ce l'ha l'avviso esce
+     * solo in italiano: govpay-stampe vuole {@code second_language.title} obbligatorio.
+     */
+    NoticeMetadataSecondLanguage secondaLingua(Versamento versamento, JsonNode proprieta,
+            LinguaSecondaria linguaSecondaria) {
+        Languages lingua = mapLinguaSecondaria(linguaSecondaria);
+        if (lingua == null) {
+            return null;
+        }
+        String causaleTradotta = testo(proprieta, PROP_LINGUA_SECONDARIA_CAUSALE);
+        if (causaleTradotta == null || causaleTradotta.isBlank()) {
+            log.info("Pendenza {} senza {}: avviso stampato solo in italiano invece che bilingue ({})",
+                    versamento.getCodVersamentoEnte(), PROP_LINGUA_SECONDARIA_CAUSALE, linguaSecondaria);
+            return null;
+        }
+        NoticeMetadataSecondLanguage secondLang = new NoticeMetadataSecondLanguage();
+        secondLang.setBilinguism(true);
+        secondLang.setLanguage(lingua);
+        secondLang.setTitle(causaleTradotta);
+        // govpay-stampe la legge solo se e' valorizzata anche informativa_importo in italiano
+        secondLang.setInformativaImporto(testo(proprieta, PROP_LINGUA_SECONDARIA_INFORMATIVA_IMPORTO_AVVISO));
+        return secondLang;
+    }
+
+    private static String testo(JsonNode proprieta, String nome) {
+        if (proprieta == null) {
+            return null;
+        }
+        JsonNode valore = proprieta.get(nome);
+        return valore != null && valore.isString() ? valore.asString() : null;
     }
 
     /**
@@ -133,7 +169,10 @@ public class StampeMapper {
      * </ol>
      */
     LocalDate dataScadenzaAvviso(Versamento versamento) {
-        JsonNode proprieta = leggiProprieta(versamento);
+        return dataScadenzaAvviso(versamento, leggiProprieta(versamento));
+    }
+
+    private static LocalDate dataScadenzaAvviso(Versamento versamento, JsonNode proprieta) {
         if (proprieta != null) {
             if (proprieta.path(PROP_NASCONDI_DATA_SCADENZA_AVVISO).asBoolean(false)) {
                 return null;
@@ -161,7 +200,7 @@ public class StampeMapper {
             JsonNode node = JSON.readTree(proprieta);
             return node != null && node.isObject() ? node : null;
         } catch (JacksonException e) {
-            log.warn("Proprieta' della pendenza {} non leggibili, ignorate per la data dell'avviso: {}",
+            log.warn("Proprieta' della pendenza {} non leggibili, ignorate per l'avviso: {}",
                     versamento.getCodVersamentoEnte(), e.getOriginalMessage());
             return null;
         }
@@ -213,16 +252,6 @@ public class StampeMapper {
             case DE -> Languages.DE;
             case FR -> Languages.FR;
             case SL -> Languages.SL;
-            case FALSE -> null;
-        };
-    }
-
-    private String getTitleForLanguage(LinguaSecondaria lingua) {
-        return switch (lingua) {
-            case EN -> "Payment notice";
-            case DE -> "Zahlungsaufforderung";
-            case FR -> "Avis de paiement";
-            case SL -> "Obvestilo o plačilu";
             case FALSE -> null;
         };
     }

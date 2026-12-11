@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -32,6 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class StampeMapperTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Mock
     private DominioLogoRepository dominioLogoRepository;
@@ -120,60 +124,6 @@ class StampeMapperTest {
         }
 
         @Test
-        @DisplayName("Dovrebbe creare PaymentNotice bilingue italiano-inglese")
-        void shouldCreateBilingualPaymentNoticeItalianEnglish() {
-            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN);
-
-            assertNotNull(notice);
-            assertEquals(Languages.IT, notice.getLanguage());
-            assertNotNull(notice.getSecondLanguage());
-            assertTrue(notice.getSecondLanguage().getBilinguism());
-            assertEquals(Languages.EN, notice.getSecondLanguage().getLanguage());
-            assertEquals("Payment notice", notice.getSecondLanguage().getTitle());
-        }
-
-        @Test
-        @DisplayName("Dovrebbe creare PaymentNotice bilingue italiano-tedesco")
-        void shouldCreateBilingualPaymentNoticeItalianGerman() {
-            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.DE);
-
-            assertNotNull(notice.getSecondLanguage());
-            assertEquals(Languages.DE, notice.getSecondLanguage().getLanguage());
-            assertEquals("Zahlungsaufforderung", notice.getSecondLanguage().getTitle());
-        }
-
-        @Test
-        @DisplayName("Dovrebbe creare PaymentNotice bilingue italiano-francese")
-        void shouldCreateBilingualPaymentNoticeItalianFrench() {
-            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.FR);
-
-            assertNotNull(notice.getSecondLanguage());
-            assertEquals(Languages.FR, notice.getSecondLanguage().getLanguage());
-            assertEquals("Avis de paiement", notice.getSecondLanguage().getTitle());
-        }
-
-        @Test
-        @DisplayName("Dovrebbe creare PaymentNotice bilingue italiano-sloveno")
-        void shouldCreateBilingualPaymentNoticeItalianSlovenian() {
-            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.SL);
-
-            assertNotNull(notice.getSecondLanguage());
-            assertEquals(Languages.SL, notice.getSecondLanguage().getLanguage());
-            assertEquals("Obvestilo o plačilu", notice.getSecondLanguage().getTitle());
-        }
-
-        @Test
-        @DisplayName("Dovrebbe gestire LinguaSecondaria.FALSE senza lingua secondaria valida")
-        void shouldHandleFalseLanguageAsNull() {
-            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.FALSE);
-
-            // Il mapper crea comunque l'oggetto ma con language null
-            if (notice.getSecondLanguage() != null) {
-                assertNull(notice.getSecondLanguage().getLanguage());
-            }
-        }
-
-        @Test
         @DisplayName("Dovrebbe gestire versamento senza indirizzo debitore")
         void shouldHandleVersamentoWithoutDebtorAddress() {
             versamento.setDebitoreIndirizzo(null);
@@ -207,6 +157,106 @@ class StampeMapperTest {
             PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, null);
 
             assertNull(notice.getCreditor().getCbillCode());
+        }
+    }
+
+    @Nested
+    @DisplayName("Avviso bilingue e informativa importo (#59)")
+    class AvvisoBilingueTests {
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({
+                "EN, EN, TARI 2026 - balance",
+                "DE, DE, Müllgebühr 2026 - Saldo",
+                "FR, FR, Taxe ordures 2026 - solde",
+                "SL, SL, Odvoz odpadkov 2026 - poračun"
+        })
+        @DisplayName("L'oggetto del pagamento tradotto e' la causale tradotta della pendenza")
+        void causaleTradottaDalleProprieta(LinguaSecondaria lingua, Languages attesa, String causaleTradotta) {
+            versamento.setProprieta(JSON.createObjectNode()
+                    .put("linguaSecondariaCausale", causaleTradotta).toString());
+
+            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, lingua);
+
+            assertEquals("Pagamento TARI 2024", notice.getTitle());
+            assertNotNull(notice.getSecondLanguage());
+            assertTrue(notice.getSecondLanguage().getBilinguism());
+            assertEquals(attesa, notice.getSecondLanguage().getLanguage());
+            assertEquals(causaleTradotta, notice.getSecondLanguage().getTitle());
+        }
+
+        @Test
+        @DisplayName("Senza causale tradotta l'avviso e' solo in italiano")
+        void senzaCausaleTradottaSoloItaliano() {
+            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN);
+
+            assertEquals("Pagamento TARI 2024", notice.getTitle());
+            assertNull(notice.getSecondLanguage());
+        }
+
+        @Test
+        @DisplayName("Causale tradotta vuota o non testuale: avviso solo in italiano")
+        void causaleTradottaVuotaSoloItaliano() {
+            versamento.setProprieta("{\"linguaSecondariaCausale\": \"  \"}");
+            assertNull(stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.DE).getSecondLanguage());
+
+            versamento.setProprieta("{\"linguaSecondariaCausale\": 12}");
+            assertNull(stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.DE).getSecondLanguage());
+        }
+
+        @Test
+        @DisplayName("Proprieta' non leggibili: avviso solo in italiano")
+        void proprietaMalformateSoloItaliano() {
+            versamento.setProprieta("{non e' json");
+
+            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN);
+
+            assertNull(notice.getSecondLanguage());
+            assertNull(notice.getInformativaImporto());
+        }
+
+        @Test
+        @DisplayName("LinguaSecondaria.FALSE: nessuna seconda lingua")
+        void linguaFalseNessunaSecondaLingua() {
+            versamento.setProprieta("{\"linguaSecondariaCausale\": \"TARI 2026\"}");
+
+            assertNull(stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.FALSE).getSecondLanguage());
+            assertNull(stampeMapper.toPaymentNotice(versamento, null).getSecondLanguage());
+        }
+
+        @Test
+        @DisplayName("Informative sull'importo lette dalle proprieta' della pendenza")
+        void informativeImportoDalleProprieta() {
+            versamento.setProprieta(JSON.createObjectNode()
+                    .put("linguaSecondariaCausale", "TARI 2026 - balance")
+                    .put("informativaImportoAvviso", "Importo comprensivo di sanzioni")
+                    .put("linguaSecondariaInformativaImportoAvviso", "Amount including penalties")
+                    .toString());
+
+            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN);
+
+            assertEquals("Importo comprensivo di sanzioni", notice.getInformativaImporto());
+            assertEquals("Amount including penalties", notice.getSecondLanguage().getInformativaImporto());
+        }
+
+        @Test
+        @DisplayName("Informativa vuota passata vuota (stampe-api la omette), assente resta null")
+        void informativaVuotaOAssente() {
+            assertNull(stampeMapper.toPaymentNotice(versamento, null).getInformativaImporto());
+
+            versamento.setProprieta("{\"informativaImportoAvviso\": \"\"}");
+            assertEquals("", stampeMapper.toPaymentNotice(versamento, null).getInformativaImporto());
+        }
+
+        @Test
+        @DisplayName("Causale tradotta senza informativa tradotta: informativa della seconda lingua assente")
+        void informativaTradottaAssente() {
+            versamento.setProprieta("{\"linguaSecondariaCausale\": \"TARI 2026\"}");
+
+            PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, LinguaSecondaria.EN);
+
+            assertNull(notice.getInformativaImporto());
+            assertNull(notice.getSecondLanguage().getInformativaImporto());
         }
     }
 
