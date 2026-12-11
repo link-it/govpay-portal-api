@@ -126,6 +126,7 @@ Le proprietà si impostano in `application.properties`, da riga di comando (`-D<
 | `govpay.security.spid-headers.address` | `X-SPID-ADDRESS` | Header con l'indirizzo |
 | `govpay.security.login-redirect-urls.<urlID>` | - | URL a cui `GET /login/{urlID}` redirige dopo aver creato la sessione |
 | `govpay.security.logout-redirect-urls.<urlID>` | - | URL a cui `GET /logout/{urlID}` redirige dopo il logout |
+| `server.servlet.session.cookie.same-site` | `lax` | Attributo SameSite del cookie di sessione `JSESSIONID`; il cookie `XSRF-TOKEN` usa sempre `Lax`. Vale per il Tomcat embedded (jar): nel deploy war su Tomcat esterno si configura nel container, con `<CookieProcessor sameSiteCookies="lax"/>` in `context.xml` |
 
 Le URL di redirect sono una whitelist: un `urlID` non configurato restituisce `404`. I parametri della richiesta originale sono inoltrati alla URL di redirect, per esempio con `govpay.security.login-redirect-urls.portale=https://portale.ente.it/area-riservata` la richiesta `GET /login/portale?lang=it` redirige a `https://portale.ente.it/area-riservata?lang=it`.
 

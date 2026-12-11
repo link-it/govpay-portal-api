@@ -1,5 +1,8 @@
 2026-12-11  Giuliano Pintori <pintori@link.it>
 
+	* [Release] Avanzata la versione del progetto da 2.0.1-SNAPSHOT a 2.0.1.
+	Aggiornati pom.xml, README.md, ChangeLog e RELEASE_NOTES.md.
+
 	* [Pendenze] Pendenze non pubblicate escluse direttamente dalle query sul
 	database (#63): elenco del debitore (anche per stato e scadute), lettura
 	per numero avviso, avviso e ricevuta (anche PDF) e controllo di sessione
@@ -185,6 +188,63 @@
 	che per un connettore assente scrive un ERROR prima di lanciare l'eccezione;
 	ora usa ConnettoreService.isAbilitato, che non lancia eccezioni.
 
+2026-11-01  Giuliano Pintori <pintori@link.it>
+
+	* [CI] sonarqube-scan-action aggiornata alla v8.
+
+2026-10-30  Giuliano Pintori <pintori@link.it>
+
+	* [API] Errori del client: metodo non supportato, Content-Type non
+	supportato e parametri, header o body mancanti o non validi rispondono 405
+	(con l'header Allow), 415 e 400 invece di 503. Per il body non leggibile il
+	dettaglio non riporta il messaggio del parser.
+
+	* [API] Path non mappati: 404 invece di 503 (NoResourceFoundException e
+	NoHandlerFoundException finivano nel gestore generico).
+
+	* [Security] Actuator: l'endpoint loggers non e' piu' esposto sulla porta
+	management, che non ha autenticazione. Restano health e prometheus; i
+	livelli di log si cambiano dalla console (tabella configurazione).
+
+	* [Docker] Entrypoint: le password del database e dell'API Pendenze non
+	vengono piu' scritte in chiaro in /tmp/entrypoint_debug.log (tolto il
+	tracing set -x). Rimosse dal Dockerfile LOGGING_DIRECTORYPATH e
+	LOGGING_FILEPREFIX, non lette da nessuno.
+
+	* [OpenAPI] Server senza il prefisso /govpay-portal-api/v1: il servizio
+	risponde alla radice, il prefisso eventuale e' del reverse proxy.
+
+	* [Build] OWASP: rimossa l'esecuzione duplicata del progetto, resta
+	check-owasp di govpay-bom (si esclude con -Dowasp.phase=none). In CI con
+	la cache NVD del giorno l'aggiornamento si disattiva con
+	-Dowasp.plugin.autoUpdate=false. Driver JDBC della documentazione allineati
+	alle versioni di govpay-bom. README allineato al modello comune dei
+	progetti GovPay.
+
+2026-10-20  Giuliano Pintori <pintori@link.it>
+
+	* [Refactor] Pulizia delle segnalazioni Sonar: complessita' di
+	PendenzeMapper, GovPayPendenzeMapper e PendenzaPostValidator, parameter
+	object ParametriRichiesta e GdeEventContext, costanti per i literal
+	duplicati, logging lazy, campi e import inutilizzati, pulizia dei test.
+
+2026-10-14  Giuliano Pintori <pintori@link.it>
+
+	* [Docker] Scansione dell'immagine Docker con Trivy e Grype nella
+	pipeline (#25): Trivy blocca la pubblicazione con vulnerabilita' CRITICAL e
+	HIGH che hanno una correzione, Grype solo report; report SARIF, artifact e
+	SBOM CycloneDX dell'immagine, allegati alla release e inviati a
+	Dependency-Track. Deroga temporanea con la variabile IMAGE_SCAN_GATE=warn.
+	Immagine ridotta: solo bash e tzdata oltre alla base.
+
+2026-10-12  Giuliano Pintori <pintori@link.it>
+
+	* [Stampe] Ricevuta PDF costruita dall'XML della RT (RPT/RT 6.2.0 e
+	paForNode), non dai dati correnti della pendenza: RicevutaPdfPayloadMapper,
+	RT piu' recente acquisita del versamento (RptRepository), loghi del dominio
+	decodificati dalla colonna. Allineato il contratto di govpay-stampe,
+	compreso informativa_importo in NoticeMetadata.
+
 2026-09-29  Giuliano Pintori <pintori@link.it>
 
 	* [Fix] Il contesto non parte contro le anagrafiche nuove di govpay-common.
@@ -269,6 +329,22 @@
 	SharedEntityManagerCreator introdotto dalla voce precedente.
 	Issue #19.
 
+2026-08-25  Giuliano Pintori <pintori@link.it>
+
+	* [CI] Versioni SNAPSHOT su main e immagine Docker di sviluppo: il pom
+	passa a 2.0.1-SNAPSHOT; il job docker-dev pubblica le SNAPSHOT su
+	linkitaly/govpay-portal-api-dev, separato dalle immagini rilasciate.
+
+2026-08-20  Giuliano Pintori <pintori@link.it>
+
+	* [Dipendenze] Allineate le versioni di govpay-bom e govpay-common.
+
+2026-08-03  Giuliano Pintori <pintori@link.it>
+
+	* [Metriche] Bucket SLO delle richieste HTTP vicini alla soglia pagoPA di
+	2 secondi (management.metrics.distribution.slo.http.server.requests), per
+	le metriche a lungo termine.
+
 2026-07-25  Giuliano Pintori <pintori@link.it>
 
 	* [Build]
@@ -287,6 +363,13 @@
 	eclipse-temurin:21-jre-alpine a eclipse-temurin:25-jre-alpine in
 	docker/govpay-portal/Dockerfile.github e Dockerfile.daFile.
 	Verificata l'esecuzione dell'intera suite di test su OpenJDK 25.0.3 LTS.
+
+2026-07-20  Giuliano Pintori <pintori@link.it>
+
+	* [Metriche] Metriche Prometheus (#14): percentili delle richieste HTTP
+	in ingresso e in uscita, tag application, metriche delle chiamate esterne
+	(API Pendenze e Stampe) con ExternalCallMetricsRecorder e un recorder
+	vuoto quando le metriche non sono attive. Documentate nel README.
 
 2026-07-07  Giuliano Pintori <pintori@link.it>
 
