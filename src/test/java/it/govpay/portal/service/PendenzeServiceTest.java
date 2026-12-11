@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -41,6 +43,9 @@ import it.govpay.portal.repository.VersamentoRepository;
 
 @ExtendWith(MockitoExtension.class)
 class PendenzeServiceTest {
+
+    private static final ZoneId ROMA = ZoneId.of("Europe/Rome");
+
 
     @Mock
     private VersamentoRepository versamentoRepository;
@@ -137,8 +142,8 @@ class PendenzeServiceTest {
             pendenzaModel.setImporto(150.50);
             pendenzaModel.setVoci(List.of(vocePendenza));
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U"))
+            when(versamentoRepository.findPubblicateDelDebitore(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -159,10 +164,10 @@ class PendenzeServiceTest {
             assertEquals("Quota fissa TARI 2024", pendenza.getVoci().get(0).getDescrizione());
             assertEquals(150.50, pendenza.getVoci().get(0).getImporto());
 
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U");
-            verify(versamentoRepository, never()).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    any(), any(), any());
+            verify(versamentoRepository).findPubblicateDelDebitore(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), any(LocalDateTime.class));
+            verify(versamentoRepository, never()).findPubblicateDelDebitoreNelloStato(
+                    any(), any(), any(), any(LocalDateTime.class));
         }
 
         @Test
@@ -175,8 +180,8 @@ class PendenzeServiceTest {
             Pendenza pendenzaModel = new Pendenza();
             pendenzaModel.setStato(StatoPendenza.ESEGUITA);
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.ESEGUITO))
+            when(versamentoRepository.findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.ESEGUITO), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -187,8 +192,8 @@ class PendenzeServiceTest {
             assertEquals(1, result.getRisultati().size());
             assertEquals(StatoPendenza.ESEGUITA, result.getRisultati().get(0).getStato());
 
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.ESEGUITO);
+            verify(versamentoRepository).findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.ESEGUITO), any(LocalDateTime.class));
         }
 
         @Test
@@ -199,8 +204,8 @@ class PendenzeServiceTest {
             Pendenza pendenzaModel = new Pendenza();
             pendenzaModel.setStato(StatoPendenza.NON_ESEGUITA);
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.NON_ESEGUITO))
+            when(versamentoRepository.findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.NON_ESEGUITO), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -209,8 +214,8 @@ class PendenzeServiceTest {
             assertNotNull(result);
             assertEquals(StatoPendenza.NON_ESEGUITA, result.getRisultati().get(0).getStato());
 
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.NON_ESEGUITO);
+            verify(versamentoRepository).findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.NON_ESEGUITO), any(LocalDateTime.class));
         }
 
         @Test
@@ -223,8 +228,8 @@ class PendenzeServiceTest {
             Pendenza pendenzaModel = new Pendenza();
             pendenzaModel.setStato(StatoPendenza.ESEGUITA_PARZIALE);
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.PARZIALMENTE_ESEGUITO))
+            when(versamentoRepository.findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.PARZIALMENTE_ESEGUITO), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -233,8 +238,8 @@ class PendenzeServiceTest {
             assertNotNull(result);
             assertEquals(StatoPendenza.ESEGUITA_PARZIALE, result.getRisultati().get(0).getStato());
 
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.PARZIALMENTE_ESEGUITO);
+            verify(versamentoRepository).findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.PARZIALMENTE_ESEGUITO), any(LocalDateTime.class));
         }
 
         @Test
@@ -247,8 +252,8 @@ class PendenzeServiceTest {
             Pendenza pendenzaModel = new Pendenza();
             pendenzaModel.setStato(StatoPendenza.ANNULLATA);
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.ANNULLATO))
+            when(versamentoRepository.findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.ANNULLATO), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -257,8 +262,8 @@ class PendenzeServiceTest {
             assertNotNull(result);
             assertEquals(StatoPendenza.ANNULLATA, result.getRisultati().get(0).getStato());
 
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.ANNULLATO);
+            verify(versamentoRepository).findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.ANNULLATO), any(LocalDateTime.class));
         }
 
         @Test
@@ -271,8 +276,8 @@ class PendenzeServiceTest {
             Pendenza pendenzaModel = new Pendenza();
             pendenzaModel.setStato(StatoPendenza.ANOMALA);
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.ANOMALO))
+            when(versamentoRepository.findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.ANOMALO), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -281,8 +286,8 @@ class PendenzeServiceTest {
             assertNotNull(result);
             assertEquals(StatoPendenza.ANOMALA, result.getRisultati().get(0).getStato());
 
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U", StatoVersamento.ANOMALO);
+            verify(versamentoRepository).findPubblicateDelDebitoreNelloStato(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.ANOMALO), any(LocalDateTime.class));
         }
 
         @Test
@@ -297,8 +302,8 @@ class PendenzeServiceTest {
             Pendenza pendenzaModel = new Pendenza();
             pendenzaModel.setStato(StatoPendenza.SCADUTA);
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoAndDataScadenzaBeforeOrderByDataCreazioneDesc(
-                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.NON_ESEGUITO), any(LocalDateTime.class)))
+            when(versamentoRepository.findScadutePubblicateDelDebitore(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), any(LocalDateTime.class)))
                     .thenReturn(List.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -309,11 +314,11 @@ class PendenzeServiceTest {
             assertEquals(StatoPendenza.SCADUTA, result.getRisultati().get(0).getStato());
 
             // Verifica che venga usata la query specifica per SCADUTA
-            verify(versamentoRepository).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoAndDataScadenzaBeforeOrderByDataCreazioneDesc(
-                    eq("12345678901"), eq("RSSMRA80A01H501U"), eq(StatoVersamento.NON_ESEGUITO), any(LocalDateTime.class));
+            verify(versamentoRepository).findScadutePubblicateDelDebitore(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), any(LocalDateTime.class));
             // Verifica che NON venga usata la query generica
-            verify(versamentoRepository, never()).findByDominioCodDominioAndDebitoreIdentificativoAndStatoVersamentoOrderByDataCreazioneDesc(
-                    any(), any(), any());
+            verify(versamentoRepository, never()).findPubblicateDelDebitoreNelloStato(
+                    any(), any(), any(), any(LocalDateTime.class));
         }
 
         @Test
@@ -321,8 +326,8 @@ class PendenzeServiceTest {
         void shouldReturnEmptyListWhenNoPendenze() {
             setupSecurityContext();
 
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U"))
+            when(versamentoRepository.findPubblicateDelDebitore(
+                    eq("12345678901"), eq("RSSMRA80A01H501U"), any(LocalDateTime.class)))
                     .thenReturn(new ArrayList<>());
 
             ListaPendenze result = pendenzeService.getPendenze("12345678901", null);
@@ -352,7 +357,7 @@ class PendenzeServiceTest {
             pendenzaModel.setNumeroAvviso("123456789012345678");
             pendenzaModel.setVoci(List.of(vocePendenza));
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
 
@@ -373,7 +378,7 @@ class PendenzeServiceTest {
         void shouldReturnEmptyWhenPendenzaNotFound() {
             setupSecurityContext();
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("999999999999999999"), any(LocalDateTime.class)))
                     .thenReturn(Optional.empty());
 
             Optional<Pendenza> result = pendenzeService.getPendenza("12345678901", "999999999999999999");
@@ -390,7 +395,7 @@ class PendenzeServiceTest {
             // Versamento di un altro utente
             versamento.setDebitoreIdentificativo("VRDLGI80A01H501U");
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
 
             Optional<Pendenza> result = pendenzeService.getPendenza("12345678901", "123456789012345678");
@@ -411,7 +416,7 @@ class PendenzeServiceTest {
             avvisoModel.setNumeroAvviso("123456789012345678");
             avvisoModel.setImporto(150.50);
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(pendenzeMapper.toAvviso(versamento, dominio)).thenReturn(avvisoModel);
 
@@ -425,7 +430,7 @@ class PendenzeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando avviso non trovato")
         void shouldReturnEmptyWhenAvvisoNotFound() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("999999999999999999"), any(LocalDateTime.class)))
                     .thenReturn(Optional.empty());
 
             Optional<Avviso> result = pendenzeService.getAvviso("12345678901", "999999999999999999");
@@ -456,7 +461,7 @@ class PendenzeServiceTest {
             ricevutaModel.setStato("ESEGUITO");
             ricevutaModel.setElencoVoci(List.of(voceRicevuta));
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(pendenzeMapper.toRicevuta(versamento)).thenReturn(ricevutaModel);
 
@@ -477,7 +482,7 @@ class PendenzeServiceTest {
         @Test
         @DisplayName("Dovrebbe restituire empty quando ricevuta non trovata")
         void shouldReturnEmptyWhenRicevutaNotFound() {
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "999999999999999999"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("999999999999999999"), any(LocalDateTime.class)))
                     .thenReturn(Optional.empty());
 
             Optional<Ricevuta> result = pendenzeService.getRicevuta("12345678901", "999999999999999999");
@@ -495,7 +500,7 @@ class PendenzeServiceTest {
             ricevutaModel.setIuv("01234567890123456");
             ricevutaModel.setStato("NON_ESEGUITO");
 
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
                     .thenReturn(Optional.of(versamento));
             when(pendenzeMapper.toRicevuta(versamento)).thenReturn(ricevutaModel);
 
@@ -507,40 +512,37 @@ class PendenzeServiceTest {
     }
 
     @Nested
-    @DisplayName("Data di pubblicazione (Issue #40)")
+    @DisplayName("Data di pubblicazione (Issue #40, #63)")
     class DataPubblicazioneTests {
 
         @Test
-        @DisplayName("Le liste escludono le pendenze con data di pubblicazione futura")
-        void shouldExcludeNonPubblicateFromList() {
+        @DisplayName("Le liste usano le query delle pendenze pubblicate con l'ora corrente Europe/Rome")
+        void listeConOraCorrente() {
             setupSecurityContext();
+            when(versamentoRepository.findPubblicateDelDebitore(any(), any(), any())).thenReturn(List.of());
+            when(versamentoRepository.findScadutePubblicateDelDebitore(any(), any(), any())).thenReturn(List.of());
+            when(versamentoRepository.findPubblicateDelDebitoreNelloStato(any(), any(), any(), any())).thenReturn(List.of());
 
-            Versamento nonPubblicato = new Versamento();
-            nonPubblicato.setDataPubblicazione(LocalDateTime.now().plusDays(1));
-            versamento.setDataPubblicazione(LocalDateTime.now().minusDays(1));
+            LocalDateTime prima = LocalDateTime.now(ROMA);
+            pendenzeService.getPendenze("12345678901", null);
+            pendenzeService.getPendenze("12345678901", StatoPendenza.SCADUTA);
+            pendenzeService.getPendenze("12345678901", StatoPendenza.ESEGUITA);
+            LocalDateTime dopo = LocalDateTime.now(ROMA);
 
-            Pendenza pendenzaModel = new Pendenza();
-            pendenzaModel.setNumeroAvviso("123456789012345678");
-
-            when(versamentoRepository.findByDominioCodDominioAndDebitoreIdentificativoOrderByDataCreazioneDesc(
-                    "12345678901", "RSSMRA80A01H501U"))
-                    .thenReturn(List.of(versamento, nonPubblicato));
-            when(pendenzeMapper.toPendenza(versamento)).thenReturn(pendenzaModel);
-
-            ListaPendenze result = pendenzeService.getPendenze("12345678901", null);
-
-            assertEquals(1, result.getRisultati().size());
-            verify(pendenzeMapper, never()).toPendenza(nonPubblicato);
+            ArgumentCaptor<LocalDateTime> ora = ArgumentCaptor.forClass(LocalDateTime.class);
+            verify(versamentoRepository).findPubblicateDelDebitore(eq("12345678901"), eq("RSSMRA80A01H501U"), ora.capture());
+            verify(versamentoRepository).findScadutePubblicateDelDebitore(eq("12345678901"), eq("RSSMRA80A01H501U"), ora.capture());
+            verify(versamentoRepository).findPubblicateDelDebitoreNelloStato(eq("12345678901"), eq("RSSMRA80A01H501U"),
+                    eq(StatoVersamento.ESEGUITO), ora.capture());
+            ora.getAllValues().forEach(o -> assertTrue(!o.isBefore(prima) && !o.isAfter(dopo), o::toString));
         }
 
         @Test
-        @DisplayName("Pendenza, avviso e ricevuta non pubblicati non vengono restituiti")
-        void shouldReturnEmptyForNonPubblicata() {
+        @DisplayName("Pendenza, avviso e ricevuta: la query non trova la pendenza non pubblicata")
+        void nonPubblicataNonTrovata() {
             setupSecurityContext();
-
-            versamento.setDataPubblicazione(LocalDateTime.now().plusDays(1));
-            when(versamentoRepository.findByDominioCodDominioAndNumeroAvviso("12345678901", "123456789012345678"))
-                    .thenReturn(Optional.of(versamento));
+            when(versamentoRepository.findPubblicataPerNumeroAvviso(eq("12345678901"), eq("123456789012345678"), any(LocalDateTime.class)))
+                    .thenReturn(Optional.empty());
 
             assertTrue(pendenzeService.getPendenza("12345678901", "123456789012345678").isEmpty());
             assertTrue(pendenzeService.getAvviso("12345678901", "123456789012345678").isEmpty());
