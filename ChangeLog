@@ -1,3 +1,12 @@
+2026-12-18  Giuliano Pintori <pintori@link.it>
+
+	* [Sicurezza] Cookie di sessione configurabile (#67): il logout rimuove il
+	cookie con il nome, il path e il dominio effettivi
+	(server.servlet.session.cookie.*) invece di JSESSIONID fisso, e con il
+	context path senza barra finale. Nome, path e dominio si applicano anche
+	nel deploy war. Il default resta JSESSIONID. README: come dare un nome
+	proprio al cookie quando portale e console sono sullo stesso host.
+
 2026-12-13  Giuliano Pintori <pintori@link.it>
 
 	* [Build] Job build: anche le versioni del plugin OWASP e del progetto si
