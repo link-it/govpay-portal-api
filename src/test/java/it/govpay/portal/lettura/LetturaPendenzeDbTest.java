@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -102,6 +105,33 @@ class LetturaPendenzeDbTest {
     void filtriNonEseguitaEScaduta() {
         assertThat(ids(ROSSI, StatoPendenza.NON_ESEGUITA)).containsExactly(13L, 11L);
         assertThat(ids(ROSSI, StatoPendenza.SCADUTA)).containsExactly(11L);
+    }
+
+    /**
+     * Il filtro SCADUTA segue la scadenza effettiva: la piu' vicina tra pendenza e opzione, scaduta
+     * solo dal giorno dopo. Oggi e' il 15/06/2026; i giorni sono relativi a oggi, la scadenza della
+     * pendenza e' alla mezzanotte e quella dell'opzione e' una data.
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+            "-,  -,  false",
+            "0,  -,  false",
+            "-1, 5,  true",
+            "5,  -1, true",
+            "-,  -1, true",
+            "5,  0,  false"
+    })
+    @DisplayName("Filtro SCADUTA sulla scadenza effettiva di pendenza e opzione")
+    void filtroScadutaSegueLaScadenzaEffettiva(Integer giorniPendenza, Integer giorniOpzione, boolean scaduta) {
+        LocalDate oggi = LocalDate.of(2026, 6, 15);
+        jdbc.update("UPDATE versamenti SET data_scadenza = ? WHERE id = 13",
+                giorniPendenza == null ? null : java.sql.Timestamp.valueOf(oggi.plusDays(giorniPendenza).atStartOfDay()));
+        jdbc.update("UPDATE opzioni_pagamento SET data_scadenza = ? WHERE id = 13",
+                giorniOpzione == null ? null : java.sql.Date.valueOf(oggi.plusDays(giorniOpzione)));
+        entityManager.clear();
+
+        assertThat(ids(ROSSI, StatoPendenza.SCADUTA).contains(13L)).isEqualTo(scaduta);
+        assertThat(ids(ROSSI, StatoPendenza.NON_ESEGUITA)).contains(13L);
     }
 
     @Test

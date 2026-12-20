@@ -1,3 +1,18 @@
+2026-12-20  Giuliano Pintori <pintori@link.it>
+
+	* [Pendenze] La scadenza della pendenza e' la prima tra la sua e quella
+	dell'opzione di pagamento, la stessa funzione della libreria
+	govpay-common-pendenze: e' la data riportata in elenco, dettaglio e avviso
+	e decide lo stato SCADUTA e il filtro per le scadute (scaduta dal giorno
+	dopo la data). Il filtro confronta la scadenza della pendenza con la
+	mezzanotte di Roma e quella dell'opzione con il giorno corrente.
+
+	* [Stampe] La data «entro il» dell'avviso segue la precedenza condivisa
+	con il core: flag nascondiDataScadenzaAvviso e dataScandenzaAvviso delle
+	proprieta' (anche come timestamp in millisecondi), data di validita',
+	scadenza della pendenza, scadenza dell'opzione e, con la nuova proprieta'
+	govpay.stampe.giorni-validita-pendenza, data di creazione piu' i giorni.
+
 2026-12-13  Giuliano Pintori <pintori@link.it>
 
 	* [Build] Job build: anche le versioni del plugin OWASP e del progetto si

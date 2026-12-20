@@ -1,12 +1,17 @@
 package it.govpay.portal.mapper;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import it.govpay.pendenze.avviso.DataAvvisoPagamento;
+import it.govpay.pendenze.avviso.InputDataAvviso;
 import it.govpay.pendenze.entity.Debitore;
+import it.govpay.pendenze.entity.OpzionePagamento;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.portal.config.GovPayStampeClientConfig;
 import it.govpay.portal.dominio.DominioLogoCodec;
@@ -43,11 +48,39 @@ public class StampeMapper {
     private final DominioRepository dominioRepository;
     private final GovPayStampeClientConfig stampeConfig;
 
+    /**
+     * Giorni dalla creazione della pendenza da usare come data dell'avviso quando non ha altre
+     * date; {@code null} se non configurati o non validi.
+     */
+    private final Integer giorniValiditaPendenza;
+
     public StampeMapper(DominioLogoRepository dominioLogoRepository, DominioRepository dominioRepository,
-            GovPayStampeClientConfig stampeConfig) {
+            GovPayStampeClientConfig stampeConfig,
+            @Value("${govpay.stampe.giorni-validita-pendenza:}") Integer giorniValiditaPendenza) {
         this.dominioLogoRepository = dominioLogoRepository;
         this.dominioRepository = dominioRepository;
         this.stampeConfig = stampeConfig;
+        if (giorniValiditaPendenza != null && giorniValiditaPendenza < 1) {
+            log.warn("govpay.stampe.giorni-validita-pendenza non valida [{}]: ignorata.", giorniValiditaPendenza);
+            this.giorniValiditaPendenza = null;
+        } else {
+            this.giorniValiditaPendenza = giorniValiditaPendenza;
+        }
+    }
+
+    /**
+     * Data «entro il» dell'avviso, con la precedenza condivisa con il core: flag
+     * {@code nascondiDataScadenzaAvviso} delle proprieta' (nessuna data), {@code dataScandenzaAvviso}
+     * delle proprieta', {@code dataValidita}, {@code dataScadenza} della pendenza, {@code dataScadenza}
+     * dell'opzione di pagamento e, se configurati i giorni, data di creazione piu' i giorni.
+     * {@code null} se nessuna regola fornisce una data.
+     */
+    LocalDate dataAvviso(Pendenza versamento) {
+        OpzionePagamento opzione = versamento.getOpzionePagamento();
+        return DataAvvisoPagamento.risolviDataAvviso(new InputDataAvviso(null, null), versamento.getProprieta(),
+                DateRoma.toLocalDate(versamento.getDataValidita()), DateRoma.toLocalDate(versamento.getDataScadenza()),
+                opzione == null ? null : opzione.getDataScadenza(), DateRoma.toLocalDate(versamento.getDataCreazione()),
+                giorniValiditaPendenza).orElse(null);
     }
 
     /**
@@ -107,7 +140,7 @@ public class StampeMapper {
         fullAmount.setNoticeNumber(versamento.getNumeroAvviso());
         fullAmount.setQrcode(IuvUtils.buildQrCode002(dominio.getCodDominio(), 0, 0, null,
                 BigDecimal.valueOf(versamento.getImporto()), versamento.getNumeroAvviso()));
-        fullAmount.setDueDate(DateRoma.toLocalDate(versamento.getDataScadenzaAvviso()));
+        fullAmount.setDueDate(dataAvviso(versamento));
         notice.setFull(fullAmount);
 
         // Logo del creditore: byte dell'immagine, non il testo base64 salvato in colonna

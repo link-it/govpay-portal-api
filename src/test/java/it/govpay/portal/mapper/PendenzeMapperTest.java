@@ -79,7 +79,7 @@ class PendenzeMapperTest {
             it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
             entity.setDataValidita(OffsetDateTime.of(2024, 12, 31, 0, 0, 0, 0, ZoneOffset.ofHours(1)));
             // 29/06 alle 23:30 UTC: in Europe/Rome e' gia' il 30/06
-            entity.setDataScadenzaAvviso(OffsetDateTime.of(2024, 6, 29, 23, 30, 0, 0, ZoneOffset.UTC));
+            entity.setDataScadenza(OffsetDateTime.of(2024, 6, 29, 23, 30, 0, 0, ZoneOffset.UTC));
             entity.setCodAnnoTributario("2024");
 
             Pendenza pendenza = mapper.toPendenza(entity);
@@ -206,7 +206,7 @@ class PendenzeMapperTest {
         void completeAvvisoShouldBeMappedCorrectly() {
             it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
             entity.setTassonomiaAvviso("Imposte e tasse");
-            entity.setDataScadenzaAvviso(OffsetDateTime.of(2026, 12, 31, 0, 0, 0, 0, ZoneOffset.ofHours(1)));
+            entity.setDataScadenza(OffsetDateTime.of(2026, 12, 31, 0, 0, 0, 0, ZoneOffset.ofHours(1)));
 
             Avviso avviso = mapper.toAvviso(entity);
 
@@ -252,7 +252,7 @@ class PendenzeMapperTest {
         @DisplayName("Non eseguita con scadenza passata: SCADUTA")
         void nonEseguitoWithPastScadenzaShouldBeScaduta() {
             it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
-            entity.setDataScadenzaAvviso(OffsetDateTime.of(2026, 6, 14, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
+            entity.setDataScadenza(OffsetDateTime.of(2026, 6, 14, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
 
             assertEquals(StatoAvviso.SCADUTA, mapper.toAvviso(entity).getStato());
         }
@@ -261,7 +261,7 @@ class PendenzeMapperTest {
         @DisplayName("Non eseguita in scadenza oggi: NON_ESEGUITA")
         void nonEseguitoScadenteOggiShouldBeNonEseguita() {
             it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
-            entity.setDataScadenzaAvviso(OffsetDateTime.of(2026, 6, 15, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
+            entity.setDataScadenza(OffsetDateTime.of(2026, 6, 15, 0, 0, 0, 0, ZoneOffset.ofHours(2)));
 
             assertEquals(StatoAvviso.NON_ESEGUITA, mapper.toAvviso(entity).getStato());
         }
@@ -273,6 +273,35 @@ class PendenzeMapperTest {
             entity.setStato(null);
 
             assertEquals(StatoAvviso.SCONOSCIUTA, mapper.toAvviso(entity).getStato());
+        }
+    }
+
+    @Nested
+    @DisplayName("scadenza effettiva di pendenza e opzione di pagamento")
+    class ScadenzaEffettiva {
+
+        /** Oggi e' il 15/06/2026. La data e lo stato SCADUTA seguono la scadenza piu' vicina. */
+        @ParameterizedTest(name = "pendenza {0}, opzione {1} -> {2}, {3}")
+        @CsvSource(nullValues = "-", value = {
+                "2026-12-31, -,          2026-12-31, NON_ESEGUITA",
+                "2026-12-31, 2026-06-01, 2026-06-01, SCADUTA",
+                "2026-06-01, 2026-12-31, 2026-06-01, SCADUTA",
+                "-,          2026-06-14, 2026-06-14, SCADUTA",
+                "-,          2026-06-15, 2026-06-15, NON_ESEGUITA",
+                "2026-06-15, -,          2026-06-15, NON_ESEGUITA",
+                "-,          -,          -,          NON_ESEGUITA" })
+        @DisplayName("Data in elenco, dettaglio e avviso, e stato SCADUTA, sulla scadenza piu' vicina")
+        void dataEStatoSeguonoLaScadenzaEffettiva(LocalDate pendenza, LocalDate opzione, LocalDate attesa,
+                StatoAvviso stato) {
+            it.govpay.pendenze.entity.Pendenza entity = PendenzeV3.pendenza();
+            entity.setDataScadenza(pendenza == null ? null
+                    : pendenza.atStartOfDay(java.time.ZoneId.of("Europe/Rome")).toOffsetDateTime());
+            entity.getOpzionePagamento().setDataScadenza(opzione);
+
+            assertEquals(attesa, mapper.toPendenza(entity).getDataScadenza());
+            Avviso avviso = mapper.toAvviso(entity);
+            assertEquals(attesa, avviso.getDataScadenza());
+            assertEquals(stato, avviso.getStato());
         }
     }
 

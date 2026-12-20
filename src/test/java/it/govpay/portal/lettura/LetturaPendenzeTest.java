@@ -102,12 +102,12 @@ class LetturaPendenzeTest {
     }
 
     @Test
-    @DisplayName("Filtro SCADUTA: ricerca per scadenza anteriore all'istante corrente")
+    @DisplayName("Filtro SCADUTA: ricerca per scadenza anteriore al giorno corrente, a Roma")
     void filtroScaduta() {
         lettura.delDebitore(COD_DOMINIO, PendenzeV3.CF_DEBITORE, it.govpay.portal.model.StatoPendenza.SCADUTA);
 
         verify(pendenzaRepository).findScaduteDelDebitore(PendenzeV3.ID_DOMINIO, PendenzeV3.CF_DEBITORE,
-                OffsetDateTime.now(CLOCK));
+                OGGI.atStartOfDay(ZoneId.of("Europe/Rome")).toOffsetDateTime(), OGGI);
         verify(pendenzaRepository, never()).findDelDebitore(any(), anyString(), any());
     }
 
