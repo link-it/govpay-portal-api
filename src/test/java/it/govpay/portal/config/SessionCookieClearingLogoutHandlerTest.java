@@ -1,6 +1,7 @@
 package it.govpay.portal.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +61,22 @@ class SessionCookieClearingLogoutHandlerTest {
         assertEquals("ente.example.it", cookie.getDomain());
         assertEquals(0, cookie.getMaxAge());
         assertTrue(cookie.getSecure());
+    }
+
+    @Test
+    @DisplayName("Secure se lo e' il cookie di sessione, anche con richiesta HTTP dietro un proxy TLS")
+    void secureDallaConfigurazione() {
+        MockServletContext context = new MockServletContext();
+        context.getSessionCookieConfig().setSecure(true);
+        MockHttpServletRequest request = new MockHttpServletRequest(context);
+
+        assertTrue(esegui(request).getSecure());
+    }
+
+    @Test
+    @DisplayName("Non Secure con richiesta HTTP e cookie di sessione non Secure")
+    void nonSecureDiDefault() {
+        assertFalse(esegui(new MockHttpServletRequest(new MockServletContext())).getSecure());
     }
 
     private Cookie esegui(MockHttpServletRequest request) {

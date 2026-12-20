@@ -33,6 +33,11 @@
 
         <!-- SonarCloud -->
         <sonar.coverage.exclusions>**/test/**,**/*Test*.java</sonar.coverage.exclusions>
+        <!-- Script della pipeline (analisi delle licenze): non fanno parte del prodotto -->
+        <sonar.exclusions>.github/**</sonar.exclusions>
+
+        <!-- Annotazioni SpotBugs (@SuppressFBWarnings), solo in compilazione -->
+        <spotbugs-annotations.version>4.10.5</spotbugs-annotations.version>
     </properties>
 
     <repositories>
@@ -104,6 +109,10 @@
                                     <artifactId>lombok</artifactId>
                                 </exclude>
                                 <exclude>
+                                    <groupId>com.github.spotbugs</groupId>
+                                    <artifactId>spotbugs-annotations</artifactId>
+                                </exclude>
+                                <exclude>
                                     <groupId>org.postgresql</groupId>
                                     <artifactId>postgresql</artifactId>
                                 </exclude>
@@ -150,6 +159,13 @@
     </profiles>
 
     <dependencies>
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+            <version>${spotbugs-annotations.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- Spring Boot -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
