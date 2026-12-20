@@ -2,7 +2,7 @@ package it.govpay.portal.lettura;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -15,6 +15,7 @@ import it.govpay.portal.mapper.StatiPendenza;
 import it.govpay.portal.model.StatoPendenza;
 import it.govpay.portal.repository.DominioRepository;
 import it.govpay.portal.repository.PendenzaPortaleRepository;
+import it.govpay.portal.util.DateRoma;
 
 /**
  * Lettura delle pendenze visibili dal portale. Una pendenza e' visibile se ha un'opzione di
@@ -48,8 +49,9 @@ public class LetturaPendenze {
         }
         List<Pendenza> pendenze;
         if (stato == StatoPendenza.SCADUTA) {
+            LocalDate oggi = LocalDate.now(clock);
             pendenze = pendenzaRepository.findScaduteDelDebitore(idDominio.get(), identificativo,
-                    OffsetDateTime.now(clock));
+                    oggi.atStartOfDay(DateRoma.FUSO).toOffsetDateTime(), oggi);
         } else {
             pendenze = pendenzaRepository.findDelDebitore(idDominio.get(), identificativo,
                     stato == null ? EnumSet.allOf(it.govpay.pendenze.model.StatoPendenza.class)

@@ -97,12 +97,12 @@ class DateSulDatabaseTest {
     }
 
     @Test
-    @DisplayName("Filtro SCADUTA: scadenza confrontata con l'ora italiana corrente")
+    @DisplayName("Filtro SCADUTA: scaduta solo dal giorno dopo la scadenza, in ora italiana, come lo stato")
     void filtroScaduta() {
         List<Long> scadute = lettura.delDebitore(COD_DOMINIO, DEBITORE, StatoPendenza.SCADUTA).stream()
                 .map(Pendenza::getId).toList();
 
-        assertThat(scadute).containsExactlyInAnyOrder(73L, 74L);
+        assertThat(scadute).containsExactly(73L);
     }
 
     @Test

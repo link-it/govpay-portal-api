@@ -9,6 +9,7 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 
 import it.govpay.pendenze.entity.Debitore;
+import it.govpay.pendenze.scadenza.Scadenze;
 import it.govpay.portal.lettura.LetturaPendenze;
 import it.govpay.portal.model.Avviso;
 import it.govpay.portal.model.Dominio;
@@ -72,7 +73,7 @@ public class PendenzeMapper {
 
         pendenza.setDataCaricamento(DateRoma.toLocalDate(entity.getDataCreazione()));
         pendenza.setDataValidita(DateRoma.toLocalDate(entity.getDataValidita()));
-        pendenza.setDataScadenza(DateRoma.toLocalDate(entity.getDataScadenzaAvviso()));
+        pendenza.setDataScadenza(scadenzaEffettiva(entity));
         pendenza.setDataPagamento(DateRoma.toLocalDate(entity.getDataPagamento()));
 
         if (entity.getCodAnnoTributario() != null) {
@@ -148,7 +149,7 @@ public class PendenzeMapper {
         Avviso rsModel = new Avviso();
 
         rsModel.setDescrizione(pendenza.getCausaleVersamento());
-        rsModel.setDataScadenza(DateRoma.toLocalDate(pendenza.getDataScadenzaAvviso()));
+        rsModel.setDataScadenza(scadenzaEffettiva(pendenza));
         rsModel.setDataPagamento(DateRoma.toLocalDate(pendenza.getDataPagamento()));
         rsModel.setDataValidita(DateRoma.toLocalDate(pendenza.getDataValidita()));
 
@@ -175,6 +176,17 @@ public class PendenzeMapper {
         return rsModel;
     }
 
+    /**
+     * Scadenza effettiva della pendenza: la prima, in ordine cronologico, tra la sua e quella
+     * dell'opzione di pagamento. E' la data riportata dalle risposte, dello stato SCADUTA e del
+     * filtro delle scadute. {@code null} se nessuna delle due e' valorizzata.
+     */
+    static LocalDate scadenzaEffettiva(it.govpay.pendenze.entity.Pendenza pendenza) {
+        it.govpay.pendenze.entity.OpzionePagamento opzione = pendenza.getOpzionePagamento();
+        return Scadenze.risolviDataScadenzaEffettiva(DateRoma.toLocalDate(pendenza.getDataScadenza()),
+                opzione == null ? null : opzione.getDataScadenza()).orElse(null);
+    }
+
     private StatoAvviso statoAvviso(it.govpay.pendenze.entity.Pendenza pendenza) {
         it.govpay.pendenze.model.StatoPendenza stato = pendenza.getStato();
         if (stato == null) {
@@ -186,7 +198,7 @@ public class PendenzeMapper {
         return switch (stato) {
             case ANNULLATO -> StatoAvviso.ANNULLATA;
             case NON_ESEGUITO -> {
-                LocalDate scadenza = DateRoma.toLocalDate(pendenza.getDataScadenzaAvviso());
+                LocalDate scadenza = scadenzaEffettiva(pendenza);
                 yield scadenza != null && scadenza.isBefore(LocalDate.now(clock))
                         ? StatoAvviso.SCADUTA : StatoAvviso.NON_ESEGUITA;
             }

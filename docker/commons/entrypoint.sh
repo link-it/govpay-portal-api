@@ -141,6 +141,12 @@ if [ -n "${GOVPAY_API_STAMPE_PAY_ON_WEBSITE}" ]; then
     log_info "GovPay API Stampe pay_on_website: ${GOVPAY_API_STAMPE_PAY_ON_WEBSITE}"
 fi
 
+# Giorni dalla creazione per la data dell'avviso senza altre date
+if [ -n "${GOVPAY_API_STAMPE_GIORNI_VALIDITA_PENDENZA}" ]; then
+    export STAMPE_GIORNI_VALIDITA_PENDENZA="${GOVPAY_API_STAMPE_GIORNI_VALIDITA_PENDENZA}"
+    log_info "GovPay API Stampe giorni validita' pendenza: ${GOVPAY_API_STAMPE_GIORNI_VALIDITA_PENDENZA}"
+fi
+
 ##############################################################################
 # Configurazione porta server
 ##############################################################################

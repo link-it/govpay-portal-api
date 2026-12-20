@@ -55,7 +55,7 @@ class StampeMapperTest {
 
     @BeforeEach
     void setUp() {
-        stampeMapper = new StampeMapper(dominioLogoRepository, dominioRepository, stampeConfig);
+        stampeMapper = new StampeMapper(dominioLogoRepository, dominioRepository, stampeConfig, null);
 
         stazione = Stazione.builder()
                 .id(1L)
@@ -79,7 +79,7 @@ class StampeMapperTest {
         versamento.setIuv("01234567890123456");
         versamento.setImporto(150.50);
         versamento.setCausaleVersamento("Pagamento TARI 2024");
-        versamento.setDataScadenzaAvviso(OffsetDateTime.of(2024, 12, 31, 23, 59, 0, 0, ZoneOffset.ofHours(1)));
+        versamento.setDataScadenza(OffsetDateTime.of(2024, 12, 31, 23, 59, 0, 0, ZoneOffset.ofHours(1)));
     }
 
     @Nested
@@ -138,7 +138,7 @@ class StampeMapperTest {
         @Test
         @DisplayName("Dovrebbe gestire versamento senza data scadenza")
         void shouldHandleVersamentoWithoutDueDate() {
-            versamento.setDataScadenzaAvviso(null);
+            versamento.setDataScadenza(null);
 
             PaymentNotice notice = stampeMapper.toPaymentNotice(versamento, null);
 
@@ -321,6 +321,70 @@ class StampeMapperTest {
 
             assertEquals((byte) 0x89, notice.getFirstLogo()[0]);
             assertEquals('P', notice.getFirstLogo()[1]);
+        }
+    }
+
+    @Nested
+    @DisplayName("Data «entro il» dell'avviso")
+    class DataAvviso {
+
+        /** Validita' 31/10, scadenza 30/09, opzione 31/12, creazione 10/01. */
+        private void conTutteLeDate(String proprieta) {
+            versamento.setProprieta(proprieta);
+            versamento.setDataValidita(OffsetDateTime.of(2026, 10, 31, 12, 0, 0, 0, ZoneOffset.UTC));
+            versamento.setDataScadenza(OffsetDateTime.of(2026, 9, 30, 12, 0, 0, 0, ZoneOffset.UTC));
+            versamento.getOpzionePagamento().setDataScadenza(java.time.LocalDate.of(2026, 12, 31));
+            versamento.setDataCreazione(OffsetDateTime.of(2026, 1, 10, 12, 0, 0, 0, ZoneOffset.UTC));
+        }
+
+        @ParameterizedTest
+        @CsvSource(delimiter = '|', nullValues = "-", value = {
+                "-                                                         | 2026-10-31",
+                "{}                                                        | 2026-10-31",
+                "{\"dataScandenzaAvviso\":\"2026-08-15\"}                  | 2026-08-15",
+                "{\"dataScandenzaAvviso\":[2026,8,15]}                     | 2026-08-15",
+                "{\"dataScandenzaAvviso\":\"2026-08-15T00:00:00+01:00\"}   | 2026-08-15",
+                "{\"dataScandenzaAvviso\":1806444000000}                   | 2027-03-31",
+                "{\"dataScandenzaAvviso\":\"2026-02-30\"}                  | 2026-10-31",
+                "{\"nascondiDataScadenzaAvviso\":true}                     | -",
+                "{\"nascondiDataScadenzaAvviso\":true,\"dataScandenzaAvviso\":\"2026-08-15\"} | -",
+                "{\"nascondiDataScadenzaAvviso\":false,\"dataScandenzaAvviso\":\"2026-08-15\"} | 2026-08-15"
+        })
+        @DisplayName("La data stampata segue la precedenza delle proprieta'")
+        void dueDateSegueLaPrecedenzaDelleProprieta(String proprieta, java.time.LocalDate atteso) {
+            conTutteLeDate(proprieta);
+
+            assertEquals(atteso, stampeMapper.toPaymentNotice(versamento, null).getFull().getDueDate());
+        }
+
+        @Test
+        @DisplayName("Senza proprieta': validita', poi scadenza della pendenza, poi dell'opzione, poi i giorni")
+        void dueDateScalaSullaPendenza() {
+            conTutteLeDate(null);
+            versamento.setDataValidita(null);
+            assertEquals(java.time.LocalDate.of(2026, 9, 30),
+                    stampeMapper.toPaymentNotice(versamento, null).getFull().getDueDate());
+
+            versamento.setDataScadenza(null);
+            assertEquals(java.time.LocalDate.of(2026, 12, 31),
+                    stampeMapper.toPaymentNotice(versamento, null).getFull().getDueDate());
+
+            versamento.getOpzionePagamento().setDataScadenza(null);
+            assertNull(stampeMapper.toPaymentNotice(versamento, null).getFull().getDueDate());
+            StampeMapper conGiorni = new StampeMapper(dominioLogoRepository, dominioRepository, stampeConfig, 10);
+            assertEquals(java.time.LocalDate.of(2026, 1, 20),
+                    conGiorni.toPaymentNotice(versamento, null).getFull().getDueDate());
+            StampeMapper giorniNonValidi = new StampeMapper(dominioLogoRepository, dominioRepository, stampeConfig, 0);
+            assertNull(giorniNonValidi.toPaymentNotice(versamento, null).getFull().getDueDate());
+        }
+
+        @Test
+        @DisplayName("Le date sono nel fuso Europe/Rome")
+        void dueDateENelFusoDiRoma() {
+            versamento.setDataScadenza(OffsetDateTime.of(2026, 9, 30, 22, 30, 0, 0, ZoneOffset.UTC));
+
+            assertEquals(java.time.LocalDate.of(2026, 10, 1),
+                    stampeMapper.toPaymentNotice(versamento, null).getFull().getDueDate());
         }
     }
 
