@@ -1,5 +1,30 @@
 # Release Notes
 
+## 2.0.2 — 2026-12-20
+
+Rilascio correttivo della linea 2.0 per GovPay 3.10: il cookie di sessione del portale si puo' rinominare, per pubblicare portale e console sullo stesso host senza che le sessioni si sovrascrivano.
+
+### Correzioni — Cookie di sessione configurabile (#67)
+
+- Il servizio risponde alla radice del contesto e il reverse proxy aggiunge il prefisso, quindi il cookie `JSESSIONID` ha `Path=/`. Con govpay-console-api (o un'altra applicazione con `JSESSIONID`) sullo stesso host le due sessioni si sovrascrivevano a ogni login, con risposte `401` o `403`.
+- Nome, path e dominio del cookie si impostano con `server.servlet.session.cookie.name|path|domain` (es. `SERVER_SERVLET_SESSION_COOKIE_NAME=GOVPAY_PORTAL_SESSIONID`) e valgono anche nel deploy war su Tomcat esterno.
+- Il logout rimuove il cookie con il nome, il path e il dominio effettivi; prima rimuoveva sempre `JSESSIONID`, con il path `<context>/` invece di `<context>`.
+- Il cookie che il logout usa per la cancellazione e' `Secure` se lo e' il cookie di sessione (`server.servlet.session.cookie.secure`, per esempio dietro un proxy che termina il TLS) o se la richiesta e' HTTPS.
+
+### Compatibilita'
+
+- Nessuna modifica di API, database o dipendenze: parent `govpay-bom` `2.0.6` (Spring Boot `4.1.3`), `govpay-common` `2.0.5`, GovPay core 3.10.x.
+- Il nome di default resta `JSESSIONID`.
+
+### Migrazione
+
+- Nessuna azione obbligatoria. Con portale e console sullo stesso host conviene dare a ciascuno un nome proprio (es. `GOVPAY_PORTAL_SESSIONID` e, per la console, `SESSION_COOKIE_NAME=GOVPAY_CONSOLE_SESSIONID`); con piu' nodi l'affinita' di sessione del proxy va impostata sul nuovo nome.
+
+### Build
+
+- Pipeline: la versione del pom e quelle del plugin OWASP si leggono da file, cosi' un errore di Maven compare nel log.
+- Gli script della pipeline (`.github`) sono esclusi dall'analisi Sonar.
+
 ## 2.0.1 — 2026-12-11
 
 Rilascio correttivo della linea 2.0 per GovPay 3.10. Il portale si allinea al core 3.10.0: data di pubblicazione delle pendenze, causale in chiaro, date in ora Europe/Rome e stampe di avvisi e ricevute come nel core. Da installare con il core 3.10.0 o dopo la sua patch del database.
