@@ -1,3 +1,28 @@
+2026-12-20  Giuliano Pintori <pintori@link.it>
+
+	* [Release] Avanzata la versione del progetto da 2.0.2-SNAPSHOT a 2.0.2.
+	Aggiornati pom.xml, ChangeLog e RELEASE_NOTES.md.
+
+	* [Sonar] Escluso .github dall'analisi Sonar (sonar.exclusions nel pom):
+	gli script della pipeline non fanno parte del prodotto, come in
+	govpay-console-api.
+
+	* [Sicurezza] Logout (#67): il cookie che cancella quello di sessione e'
+	Secure anche quando lo e' il cookie di sessione
+	(server.servlet.session.cookie.secure), per esempio dietro un proxy che
+	termina il TLS, oltre che con la richiesta HTTPS. Segnalazione
+	INSECURE_COOKIE di FindSecBugs annotata con @SuppressFBWarnings
+	(spotbugs-annotations 4.10.5, scope provided, escluso dal jar).
+
+2026-12-18  Giuliano Pintori <pintori@link.it>
+
+	* [Sicurezza] Cookie di sessione configurabile (#67): il logout rimuove il
+	cookie con il nome, il path e il dominio effettivi
+	(server.servlet.session.cookie.*) invece di JSESSIONID fisso, e con il
+	context path senza barra finale. Nome, path e dominio si applicano anche
+	nel deploy war. Il default resta JSESSIONID. README: come dare un nome
+	proprio al cookie quando portale e console sono sullo stesso host.
+
 2026-12-13  Giuliano Pintori <pintori@link.it>
 
 	* [Build] Job build: anche le versioni del plugin OWASP e del progetto si
@@ -10,6 +35,9 @@
 	minuti senza alcun messaggio.
 
 2026-12-11  Giuliano Pintori <pintori@link.it>
+
+	* [Release] Avanzata la versione del progetto da 2.0.1 a 2.0.2-SNAPSHOT per
+	lo sviluppo successivo al rilascio della 2.0.1.
 
 	* [Release] Avanzata la versione del progetto da 2.0.1-SNAPSHOT a 2.0.1.
 	Aggiornati pom.xml, README.md, ChangeLog e RELEASE_NOTES.md.

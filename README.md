@@ -44,7 +44,7 @@ La documentazione OpenAPI generata è servita su `/api-docs` e la Swagger UI su 
 
 Il servizio non gestisce direttamente SPID o CIE: l'autenticazione è demandata a un reverse proxy (o a un Service Provider SPID) che, dopo il login, inoltra i dati dell'utente in header HTTP. Una richiesta con l'header del codice fiscale valorizzato (default `X-SPID-FISCALNUMBER`, prefisso `TINIT-` rimosso) è considerata autenticata; le altre sono anonime. Gli header vanno quindi accettati **solo dal proxy**: il servizio non deve essere raggiungibile direttamente dai client.
 
-- **Sessione**: `GET /login` crea la sessione (cookie `JSESSIONID`), al massimo due sessioni contemporanee per utente; `GET /logout` la invalida.
+- **Sessione**: `GET /login` crea la sessione (cookie `JSESSIONID`, nome configurabile), al massimo due sessioni contemporanee per utente; `GET /logout` la invalida e rimuove il cookie.
 - **CSRF**: il servizio restituisce il token nel cookie `XSRF-TOKEN`; le richieste `POST` devono rimandarlo nell'header `X-XSRF-TOKEN`.
 - **Hardening degli accessi anonimi**: per `addPendenza` e `getAvviso` richiesti senza autenticazione il servizio verifica il reCAPTCHA di Google (token nel parametro o nell'header indicato dalla configurazione, es. `gRecaptchaResponse`), se l'hardening è abilitato nella configurazione di GovPay (sezione `hardening` della tabella `configurazione`, gestita dalla console). Per `getAvviso` basta in alternativa il parametro `UUID` della pendenza, verificato sul database.
 - Le richieste che non corrispondono a nessuna regola sono rifiutate con `403`.
@@ -126,7 +126,12 @@ Le proprietà si impostano in `application.properties`, da riga di comando (`-D<
 | `govpay.security.spid-headers.address` | `X-SPID-ADDRESS` | Header con l'indirizzo |
 | `govpay.security.login-redirect-urls.<urlID>` | - | URL a cui `GET /login/{urlID}` redirige dopo aver creato la sessione |
 | `govpay.security.logout-redirect-urls.<urlID>` | - | URL a cui `GET /logout/{urlID}` redirige dopo il logout |
-| `server.servlet.session.cookie.same-site` | `lax` | Attributo SameSite del cookie di sessione `JSESSIONID`; il cookie `XSRF-TOKEN` usa sempre `Lax`. Vale per il Tomcat embedded (jar): nel deploy war su Tomcat esterno si configura nel container, con `<CookieProcessor sameSiteCookies="lax"/>` in `context.xml` |
+| `server.servlet.session.cookie.name` | `JSESSIONID` | Nome del cookie di sessione. Va cambiato quando sullo stesso host ci sono altre applicazioni con il cookie `JSESSIONID` e `Path=/`, per esempio govpay-console-api (vedi sotto) |
+| `server.servlet.session.cookie.path` | context path (`/`) | Path del cookie di sessione |
+| `server.servlet.session.cookie.domain` | - | Dominio del cookie di sessione |
+| `server.servlet.session.cookie.same-site` | `lax` | Attributo SameSite del cookie di sessione; il cookie `XSRF-TOKEN` usa sempre `Lax`. Vale per il Tomcat embedded (jar): nel deploy war su Tomcat esterno si configura nel container, con `<CookieProcessor sameSiteCookies="lax"/>` in `context.xml` |
+
+Il servizio risponde alla radice del contesto e il prefisso (es. `/govpay-portal-api`) lo aggiunge il reverse proxy, quindi il cookie di sessione ha `Path=/`. Se sullo stesso host il proxy pubblica anche govpay-console-api, o un'altra applicazione con il cookie `JSESSIONID`, il browser tratta i due cookie come uno solo: il login in un'applicazione sovrascrive la sessione dell'altra e il portale risponde `403`. In quel caso si dà al portale un nome proprio, per esempio `SERVER_SERVLET_SESSION_COOKIE_NAME=GOVPAY_PORTAL_SESSIONID`. Nome, path e dominio valgono sia per il jar sia per il war; con il war non si usa il `sessionCookieName` del `context.xml` di Tomcat, che il logout non vede. Con più nodi l'affinità di sessione del proxy va impostata sul nuovo nome. Il cookie `XSRF-TOKEN` può restare condiviso: il controllo CSRF confronta solo header e cookie della stessa richiesta.
 
 Le URL di redirect sono una whitelist: un `urlID` non configurato restituisce `404`. I parametri della richiesta originale sono inoltrati alla URL di redirect, per esempio con `govpay.security.login-redirect-urls.portale=https://portale.ente.it/area-riservata` la richiesta `GET /login/portale?lang=it` redirige a `https://portale.ente.it/area-riservata?lang=it`.
 

@@ -16,7 +16,6 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -103,7 +102,8 @@ public class SecurityConfig {
      * LogoutFilter custom che intercetta GET /logout e GET /logout/{urlID}.
      * Replica il comportamento della configurazione XML di api-user:
      * - SecurityContextLogoutHandler: pulisce SecurityContext e invalida la sessione
-     * - CookieClearingLogoutHandler: rimuove il cookie JSESSIONID
+     * - SessionCookieClearingLogoutHandler: rimuove il cookie di sessione con il nome
+     *   e il path configurati (default JSESSIONID, #67)
      * - PortalLogoutSuccessHandler: gestisce la risposta (200 o 303 redirect)
      */
     @Bean
@@ -112,7 +112,7 @@ public class SecurityConfig {
         securityContextHandler.setInvalidateHttpSession(true);
         securityContextHandler.setClearAuthentication(true);
 
-        CookieClearingLogoutHandler cookieHandler = new CookieClearingLogoutHandler("JSESSIONID");
+        SessionCookieClearingLogoutHandler cookieHandler = new SessionCookieClearingLogoutHandler();
 
         PortalLogoutSuccessHandler successHandler = new PortalLogoutSuccessHandler(securityProperties, gdeService);
 
