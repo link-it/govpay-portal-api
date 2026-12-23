@@ -15,8 +15,10 @@ import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.model.StatoPendenza;
 
 /**
- * Letture del portale sulle pendenze del modello v3. Una pendenza senza opzione di pagamento
- * non e' mai restituita.
+ * Letture del portale sulle pendenze del modello v3. Sono restituite solo le pendenze con
+ * un'opzione di pagamento la cui posizione debitoria e' pubblicata al giorno {@code oggi}: data
+ * di pubblicazione assente o non successiva. E' la stessa regola di
+ * {@code PosizioneDebitoria#isPubblicata}.
  */
 @Repository
 public interface PendenzaPortaleRepository extends JpaRepository<Pendenza, Long> {
@@ -30,13 +32,15 @@ public interface PendenzaPortaleRepository extends JpaRepository<Pendenza, Long>
               join p.opzionePagamento o
               join o.pdDebitore pd
               join pd.debitore d
+              join pd.posizioneDebitoria pos
             where p.idDominio = :idDominio
+              and (pos.dataPubblicazione is null or pos.dataPubblicazione <= :oggi)
               and upper(d.identificativo) = upper(:identificativo)
               and p.stato in :stati
             order by p.dataCreazione desc, p.id desc""")
     List<Pendenza> findDelDebitore(@Param("idDominio") Long idDominio,
             @Param("identificativo") String identificativo,
-            @Param("stati") Collection<StatoPendenza> stati);
+            @Param("stati") Collection<StatoPendenza> stati, @Param("oggi") LocalDate oggi);
 
     /**
      * Pendenze non eseguite del dominio, scadute, di cui il soggetto e' il debitore
@@ -51,7 +55,9 @@ public interface PendenzaPortaleRepository extends JpaRepository<Pendenza, Long>
               join p.opzionePagamento o
               join o.pdDebitore pd
               join pd.debitore d
+              join pd.posizioneDebitoria pos
             where p.idDominio = :idDominio
+              and (pos.dataPubblicazione is null or pos.dataPubblicazione <= :oggi)
               and upper(d.identificativo) = upper(:identificativo)
               and p.stato = it.govpay.pendenze.model.StatoPendenza.NON_ESEGUITO
               and ((p.dataScadenza is not null and p.dataScadenza < :inizioGiorno)
@@ -61,12 +67,40 @@ public interface PendenzaPortaleRepository extends JpaRepository<Pendenza, Long>
             @Param("identificativo") String identificativo,
             @Param("inizioGiorno") OffsetDateTime inizioGiorno, @Param("oggi") LocalDate oggi);
 
-    Optional<Pendenza> findByIdDominioAndNumeroAvvisoAndOpzionePagamentoIsNotNull(Long idDominio,
-            String numeroAvviso);
+    /** Pendenza pubblicata del dominio con il numero avviso indicato. */
+    @Query("""
+            select p from Pendenza p
+              join p.opzionePagamento o
+              join o.pdDebitore pd
+              join pd.posizioneDebitoria pos
+            where p.idDominio = :idDominio
+              and p.numeroAvviso = :numeroAvviso
+              and (pos.dataPubblicazione is null or pos.dataPubblicazione <= :oggi)""")
+    Optional<Pendenza> findPerNumeroAvviso(@Param("idDominio") Long idDominio,
+            @Param("numeroAvviso") String numeroAvviso, @Param("oggi") LocalDate oggi);
 
-    boolean existsByIdDominioAndNumeroAvvisoAndIdSessioneAndOpzionePagamentoIsNotNull(Long idDominio,
-            String numeroAvviso, String idSessione);
+    @Query("""
+            select count(p) > 0 from Pendenza p
+              join p.opzionePagamento o
+              join o.pdDebitore pd
+              join pd.posizioneDebitoria pos
+            where p.idDominio = :idDominio
+              and p.numeroAvviso = :numeroAvviso
+              and p.idSessione = :idSessione
+              and (pos.dataPubblicazione is null or pos.dataPubblicazione <= :oggi)""")
+    boolean existsPerNumeroAvvisoESessione(@Param("idDominio") Long idDominio,
+            @Param("numeroAvviso") String numeroAvviso, @Param("idSessione") String idSessione,
+            @Param("oggi") LocalDate oggi);
 
-    boolean existsByIdDominioAndIuvAndIdSessioneAndOpzionePagamentoIsNotNull(Long idDominio, String iuv,
-            String idSessione);
+    @Query("""
+            select count(p) > 0 from Pendenza p
+              join p.opzionePagamento o
+              join o.pdDebitore pd
+              join pd.posizioneDebitoria pos
+            where p.idDominio = :idDominio
+              and p.iuv = :iuv
+              and p.idSessione = :idSessione
+              and (pos.dataPubblicazione is null or pos.dataPubblicazione <= :oggi)""")
+    boolean existsPerIuvESessione(@Param("idDominio") Long idDominio, @Param("iuv") String iuv,
+            @Param("idSessione") String idSessione, @Param("oggi") LocalDate oggi);
 }

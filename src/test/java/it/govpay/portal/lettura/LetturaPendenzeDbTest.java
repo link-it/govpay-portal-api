@@ -26,8 +26,11 @@ import org.springframework.test.context.jdbc.Sql;
 
 import it.govpay.common.persistence.config.DatabaseTimezoneAutoConfiguration;
 import it.govpay.pendenze.entity.Pendenza;
+import it.govpay.pendenze.entity.PosizioneDebitoria;
 import it.govpay.pendenze.entity.Rpt;
 import it.govpay.portal.model.StatoPendenza;
+import it.govpay.portal.repository.DominioRepository;
+import it.govpay.portal.repository.PendenzaPortaleRepository;
 import it.govpay.portal.repository.RicevutaPortaleRepository;
 
 /**
@@ -60,6 +63,12 @@ class LetturaPendenzeDbTest {
 
     @Autowired
     private RicevutaPortaleRepository ricevutaRepository;
+
+    @Autowired
+    private PendenzaPortaleRepository pendenzaRepository;
+
+    @Autowired
+    private DominioRepository dominioRepository;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -170,6 +179,65 @@ class LetturaPendenzeDbTest {
         assertThat(lettura.esistePerNumeroAvvisoESessione(COD_DOMINIO, "301000000000000011", "sessione-11")).isTrue();
         assertThat(lettura.esistePerNumeroAvvisoESessione(COD_DOMINIO, "301000000000000011", "altra")).isFalse();
         assertThat(lettura.esistePerIuvESessione(COD_DOMINIO, "01000000000000011", "sessione-11")).isTrue();
+    }
+
+    /**
+     * La posizione 1 ha la pendenza 11 (non eseguita, scaduta, con sessione), la 13 (non eseguita) e
+     * la 12 (eseguita, di un altro debitore). Oggi e' il 15/06/2026. Il risultato atteso e'
+     * esplicito e deve coincidere con la regola della libreria.
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+            "-,          true",
+            "2026-06-14, true",
+            "2026-06-15, true",
+            "2026-06-16, false"
+    })
+    @DisplayName("Pubblicazione: elenco, stati, scadute, numero avviso e sessione, come la libreria")
+    void pubblicazioneInTutteLeLetture(LocalDate dataPubblicazione, boolean visibile) {
+        jdbc.update("UPDATE documenti SET data_pubblicazione = ? WHERE id = 1",
+                dataPubblicazione == null ? null : java.sql.Date.valueOf(dataPubblicazione));
+        jdbc.update("UPDATE versamenti SET id_sessione = 'sessione-12' WHERE id = 12");
+        entityManager.clear();
+
+        assertThat(entityManager.find(PosizioneDebitoria.class, 1L).isPubblicata(LocalDate.of(2026, 6, 15)))
+                .isEqualTo(visibile);
+        assertThat(ids(ROSSI, null).contains(11L)).isEqualTo(visibile);
+        assertThat(ids(ROSSI, null).contains(13L)).isEqualTo(visibile);
+        assertThat(ids(ROSSI, StatoPendenza.NON_ESEGUITA).contains(11L)).isEqualTo(visibile);
+        assertThat(ids(ROSSI, StatoPendenza.SCADUTA).contains(11L)).isEqualTo(visibile);
+        assertThat(ids(VERDI, StatoPendenza.ESEGUITA).contains(12L)).isEqualTo(visibile);
+        assertThat(lettura.perNumeroAvviso(COD_DOMINIO, "301000000000000011").isPresent()).isEqualTo(visibile);
+        assertThat(lettura.esistePerNumeroAvvisoESessione(COD_DOMINIO, "301000000000000011", "sessione-11"))
+                .isEqualTo(visibile);
+        assertThat(lettura.esistePerIuvESessione(COD_DOMINIO, "01000000000000011", "sessione-11"))
+                .isEqualTo(visibile);
+        assertThat(lettura.esistePerNumeroAvvisoESessione(COD_DOMINIO, "301000000000000012", "sessione-12"))
+                .isEqualTo(visibile);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-01-15, 2026-01-14T22:59:59Z, false",
+            "2026-01-15, 2026-01-14T23:00:00Z, true",
+            "2026-07-01, 2026-06-30T21:59:59Z, false",
+            "2026-07-01, 2026-06-30T22:00:00Z, true"
+    })
+    @DisplayName("Pubblicazione dalle 00:00 in Europe/Rome, in ora solare e legale")
+    void pubblicazioneAMezzanotte(LocalDate dataPubblicazione, Instant adesso, boolean visibile) {
+        pubblica(1, dataPubblicazione.toString());
+        Clock orologio = Clock.fixed(adesso, ZoneId.of("Europe/Rome"));
+        LetturaPendenze alle = new LetturaPendenze(pendenzaRepository, dominioRepository, orologio);
+
+        assertThat(entityManager.find(PosizioneDebitoria.class, 1L).isPubblicata(LocalDate.now(orologio)))
+                .isEqualTo(visibile);
+        assertThat(alle.delDebitore(COD_DOMINIO, ROSSI, null).stream().anyMatch(p -> p.getId() == 11L))
+                .isEqualTo(visibile);
+        assertThat(alle.perNumeroAvviso(COD_DOMINIO, "301000000000000011").isPresent()).isEqualTo(visibile);
+        assertThat(alle.esistePerNumeroAvvisoESessione(COD_DOMINIO, "301000000000000011", "sessione-11"))
+                .isEqualTo(visibile);
+        assertThat(alle.esistePerIuvESessione(COD_DOMINIO, "01000000000000011", "sessione-11"))
+                .isEqualTo(visibile);
     }
 
     @Test

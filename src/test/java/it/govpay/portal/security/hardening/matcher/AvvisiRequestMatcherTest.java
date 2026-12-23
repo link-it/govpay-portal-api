@@ -1,6 +1,8 @@
 package it.govpay.portal.security.hardening.matcher;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.*;
 
 import java.util.Collections;
@@ -194,6 +196,24 @@ class AvvisiRequestMatcherTest {
 
             // Senza ReCaptcha valido, dovrebbe negare
             assertFalse(result);
+        }
+
+        @Test
+        @DisplayName("Verifica di sessione negativa: decide il ReCaptcha")
+        void sessionNotFoundShouldFallBackToReCaptcha() {
+            setAnonymousAuthentication();
+            Hardening hardening = createEnabledHardening();
+            when(configurazioneService.getHardening()).thenReturn(hardening);
+            when(letturaPendenze.esistePerNumeroAvvisoESessione(ID_DOMINIO, NUMERO_AVVISO, VALID_UUID))
+                    .thenReturn(false);
+            AvvisiRequestMatcher conCaptchaValido = spy(matcher);
+            MockHttpServletRequest request = createAvvisoRequest(ID_DOMINIO, NUMERO_AVVISO);
+            request.setParameter("UUID", VALID_UUID);
+            doReturn(true).when(conCaptchaValido).validateReCaptcha(request, hardening);
+
+            assertTrue(conCaptchaValido.matches(request));
+
+            verify(conCaptchaValido).validateReCaptcha(request, hardening);
         }
 
         @Test
