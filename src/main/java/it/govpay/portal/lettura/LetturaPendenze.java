@@ -47,43 +47,38 @@ public class LetturaPendenze {
         if (idDominio.isEmpty()) {
             return List.of();
         }
-        List<Pendenza> pendenze;
+        LocalDate oggi = LocalDate.now(clock);
         if (stato == StatoPendenza.SCADUTA) {
-            LocalDate oggi = LocalDate.now(clock);
-            pendenze = pendenzaRepository.findScaduteDelDebitore(idDominio.get(), identificativo,
+            return pendenzaRepository.findScaduteDelDebitore(idDominio.get(), identificativo,
                     oggi.atStartOfDay(DateRoma.FUSO).toOffsetDateTime(), oggi);
-        } else {
-            pendenze = pendenzaRepository.findDelDebitore(idDominio.get(), identificativo,
-                    stato == null ? EnumSet.allOf(it.govpay.pendenze.model.StatoPendenza.class)
-                            : StatiPendenza.statiSalvati(stato));
         }
-        return pendenze.stream().filter(this::isPubblicata).toList();
+        return pendenzaRepository.findDelDebitore(idDominio.get(), identificativo,
+                stato == null ? EnumSet.allOf(it.govpay.pendenze.model.StatoPendenza.class)
+                        : StatiPendenza.statiSalvati(stato),
+                oggi);
     }
 
     /** Pendenza visibile del dominio con il numero avviso indicato. */
     public Optional<Pendenza> perNumeroAvviso(String codDominio, String numeroAvviso) {
         return idDominio(codDominio)
-                .flatMap(id -> pendenzaRepository.findByIdDominioAndNumeroAvvisoAndOpzionePagamentoIsNotNull(id,
-                        numeroAvviso))
-                .filter(this::isPubblicata);
+                .flatMap(id -> pendenzaRepository.findPerNumeroAvviso(id, numeroAvviso, LocalDate.now(clock)));
     }
 
     /**
-     * Indica se esiste una pendenza del dominio con il numero avviso e l'identificativo di
-     * sessione indicati, senza verificarne la pubblicazione.
+     * Indica se esiste una pendenza visibile del dominio con il numero avviso e l'identificativo
+     * di sessione indicati.
      */
     public boolean esistePerNumeroAvvisoESessione(String codDominio, String numeroAvviso, String idSessione) {
         return idDominio(codDominio)
-                .map(id -> pendenzaRepository.existsByIdDominioAndNumeroAvvisoAndIdSessioneAndOpzionePagamentoIsNotNull(
-                        id, numeroAvviso, idSessione))
+                .map(id -> pendenzaRepository.existsPerNumeroAvvisoESessione(id, numeroAvviso, idSessione,
+                        LocalDate.now(clock)))
                 .orElse(false);
     }
 
     /** Come {@link #esistePerNumeroAvvisoESessione} con lo IUV al posto del numero avviso. */
     public boolean esistePerIuvESessione(String codDominio, String iuv, String idSessione) {
         return idDominio(codDominio)
-                .map(id -> pendenzaRepository.existsByIdDominioAndIuvAndIdSessioneAndOpzionePagamentoIsNotNull(
-                        id, iuv, idSessione))
+                .map(id -> pendenzaRepository.existsPerIuvESessione(id, iuv, idSessione, LocalDate.now(clock)))
                 .orElse(false);
     }
 
@@ -95,10 +90,6 @@ public class LetturaPendenze {
     public static boolean isDelDebitore(Pendenza pendenza, String identificativo) {
         String debitore = debitoreDi(pendenza).getIdentificativo();
         return debitore != null && debitore.equalsIgnoreCase(identificativo);
-    }
-
-    private boolean isPubblicata(Pendenza pendenza) {
-        return pendenza.getOpzionePagamento().getPosizioneDebitoria().isPubblicata(LocalDate.now(clock));
     }
 
     private Optional<Long> idDominio(String codDominio) {

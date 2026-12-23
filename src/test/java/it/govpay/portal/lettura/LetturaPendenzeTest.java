@@ -1,11 +1,9 @@
 package it.govpay.portal.lettura;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,7 +15,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -54,32 +51,13 @@ class LetturaPendenzeTest {
         lettura = new LetturaPendenze(pendenzaRepository, dominioRepository, CLOCK);
     }
 
-    private static Pendenza conPubblicazione(LocalDate data) {
-        return PendenzeV3.pendenza(PendenzeV3.debitore(PendenzeV3.CF_DEBITORE), data);
-    }
-
-    @Test
-    @DisplayName("Elenco: esclude le pendenze con pubblicazione futura, include odierna, passata e assente")
-    void elencoEscludeNonPubblicate() {
-        Pendenza futura = conPubblicazione(OGGI.plusDays(1));
-        Pendenza odierna = conPubblicazione(OGGI);
-        Pendenza passata = conPubblicazione(OGGI.minusDays(1));
-        Pendenza assente = conPubblicazione(null);
-        when(pendenzaRepository.findDelDebitore(eq(PendenzeV3.ID_DOMINIO), eq(PendenzeV3.CF_DEBITORE), any()))
-                .thenReturn(List.of(futura, odierna, passata, assente));
-
-        List<Pendenza> risultato = lettura.delDebitore(COD_DOMINIO, PendenzeV3.CF_DEBITORE, null);
-
-        assertEquals(List.of(odierna, passata, assente), risultato);
-    }
-
     @Test
     @DisplayName("Elenco senza filtro: tutti gli stati")
     void elencoSenzaFiltroTuttiGliStati() {
         lettura.delDebitore(COD_DOMINIO, PendenzeV3.CF_DEBITORE, null);
 
         verify(pendenzaRepository).findDelDebitore(PendenzeV3.ID_DOMINIO, PendenzeV3.CF_DEBITORE,
-                EnumSet.allOf(StatoPendenza.class));
+                EnumSet.allOf(StatoPendenza.class), OGGI);
     }
 
     @Test
@@ -89,7 +67,7 @@ class LetturaPendenzeTest {
 
         verify(pendenzaRepository).findDelDebitore(PendenzeV3.ID_DOMINIO, PendenzeV3.CF_DEBITORE,
                 EnumSet.of(StatoPendenza.ESEGUITO, StatoPendenza.INCASSATO, StatoPendenza.ESEGUITO_ALTRO_CANALE,
-                        StatoPendenza.ESEGUITO_SENZA_RPT));
+                        StatoPendenza.ESEGUITO_SENZA_RPT), OGGI);
     }
 
     @Test
@@ -98,7 +76,7 @@ class LetturaPendenzeTest {
         lettura.delDebitore(COD_DOMINIO, PendenzeV3.CF_DEBITORE, it.govpay.portal.model.StatoPendenza.NON_ESEGUITA);
 
         verify(pendenzaRepository).findDelDebitore(PendenzeV3.ID_DOMINIO, PendenzeV3.CF_DEBITORE,
-                EnumSet.of(StatoPendenza.NON_ESEGUITO));
+                EnumSet.of(StatoPendenza.NON_ESEGUITO), OGGI);
     }
 
     @Test
@@ -108,7 +86,7 @@ class LetturaPendenzeTest {
 
         verify(pendenzaRepository).findScaduteDelDebitore(PendenzeV3.ID_DOMINIO, PendenzeV3.CF_DEBITORE,
                 OGGI.atStartOfDay(ZoneId.of("Europe/Rome")).toOffsetDateTime(), OGGI);
-        verify(pendenzaRepository, never()).findDelDebitore(any(), anyString(), any());
+        verify(pendenzaRepository, never()).findDelDebitore(any(), anyString(), any(), any());
     }
 
     @Test
@@ -120,15 +98,15 @@ class LetturaPendenzeTest {
     }
 
     @Test
-    @DisplayName("Per numero avviso: pubblicata dal giorno della data di pubblicazione in Europe/Rome")
-    void perNumeroAvvisoRispettaLaPubblicazione() {
-        when(pendenzaRepository.findByIdDominioAndNumeroAvvisoAndOpzionePagamentoIsNotNull(PendenzeV3.ID_DOMINIO,
-                NUMERO_AVVISO)).thenReturn(Optional.of(conPubblicazione(OGGI.plusDays(1))));
-        assertTrue(lettura.perNumeroAvviso(COD_DOMINIO, NUMERO_AVVISO).isEmpty());
+    @DisplayName("Per numero avviso e sessione: ricerca con il giorno corrente in Europe/Rome")
+    void giornoCorrentePassatoAlleRicerche() {
+        lettura.perNumeroAvviso(COD_DOMINIO, NUMERO_AVVISO);
+        lettura.esistePerNumeroAvvisoESessione(COD_DOMINIO, NUMERO_AVVISO, "uuid");
+        lettura.esistePerIuvESessione(COD_DOMINIO, "01000000000000001", "uuid");
 
-        when(pendenzaRepository.findByIdDominioAndNumeroAvvisoAndOpzionePagamentoIsNotNull(PendenzeV3.ID_DOMINIO,
-                NUMERO_AVVISO)).thenReturn(Optional.of(conPubblicazione(OGGI)));
-        assertTrue(lettura.perNumeroAvviso(COD_DOMINIO, NUMERO_AVVISO).isPresent());
+        verify(pendenzaRepository).findPerNumeroAvviso(PendenzeV3.ID_DOMINIO, NUMERO_AVVISO, OGGI);
+        verify(pendenzaRepository).existsPerNumeroAvvisoESessione(PendenzeV3.ID_DOMINIO, NUMERO_AVVISO, "uuid", OGGI);
+        verify(pendenzaRepository).existsPerIuvESessione(PendenzeV3.ID_DOMINIO, "01000000000000001", "uuid", OGGI);
     }
 
     @Test
